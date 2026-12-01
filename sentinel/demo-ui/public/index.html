@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Project Sentinel</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="mark">S</span>
+        <span>
+          <strong>Project Sentinel</strong>
+          <small>v0.1 fictional workspace</small>
+        </span>
+      </div>
+      <nav id="nav" aria-label="Workspace sections"></nav>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Escalation demonstration</p>
+          <h1>Operational workspace</h1>
+        </div>
+        <p id="run-meta" class="run-meta">No run yet</p>
+      </header>
+      <div id="banner" class="banner" role="status">Fictional demonstration. Select a scenario and run the playbook. No operational result is shown until the engine returns one.</div>
+      <section class="controls">
+        <label>
+          Agency and scenario
+          <select id="scenario"></select>
+        </label>
+        <button id="run" type="button">Run Sentinel Playbook</button>
+        <p class="control-note">The button runs the selected fictional fixture. Prerecorded acts in that fixture are simulation records. They are not live approvals, and this page does not create one.</p>
+      </section>
+      <main id="main"></main>
+    </div>
+  </div>
+  <script src="/view.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

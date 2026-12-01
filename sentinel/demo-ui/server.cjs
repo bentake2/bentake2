@@ -1,0 +1,213 @@
+"use strict"
+
+const http = require("http")
+const fs = require("fs")
+const os = require("os")
+const path = require("path")
+const { assertNodeVersion } = require("../dist/guard.js")
+const { run } = require("../dist/engine.js")
+
+const HOST = "127.0.0.1"
+const PORT = process.env.SENTINEL_PORT ? Number(process.env.SENTINEL_PORT) : 4710
+const PUBLIC = path.join(__dirname, "public")
+const FIXTURES = path.resolve(__dirname, "..", "fixtures")
+const OUT = path.join(os.tmpdir(), "sentinel-demo-ui")
+
+const SCENARIOS = [
+  { id: "ecpd-restored", agency: "Example County Police Department", title: "Example County — validated operational restoration" },
+  { id: "ecpd", agency: "Example County Police Department", title: "Example County — unsuccessful operational restoration" },
+  { id: "ecpd-no-acts", agency: "Example County Police Department", title: "Example County — no activation" },
+  { id: "ecpd-identity-only", agency: "Example County Police Department", title: "Example County — identity confirmation only" },
+  { id: "ambiguous", agency: "Ambiguous agency identity", title: "Ambiguous agency identity" },
+  { id: "npfa", agency: "North Pier Fire Authority", title: "North Pier Fire Authority" },
+  { id: "ecpd-plan", agency: "Example County Police Department", title: "Example County — modified source record" },
+]
+
+const STATIC = {
+  "/": "index.html",
+  "/index.html": "index.html",
+  "/app.css": "app.css",
+  "/app.js": "app.js",
+  "/view.js": "view.js",
+}
+
+const TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+}
+
+const REPORTS = new Set([
+  "activation.md", "urgent-handoff.md", "assessment.md", "qualification.md", "cases.md", "jira.md",
+  "ownership.md", "actions.md", "progress.md", "ledger.md", "audit.md", "corrections.md",
+  "closure-readiness.md", "closure-report.md", "standing.md", "history.md", "sources.md", "index.md",
+])
+
+function fixtureDir(id) {
+  if (!/^[a-z0-9-]{1,40}$/.test(id)) return ""
+  const known = SCENARIOS.some((item) => item.id === id)
+  if (!known) return ""
+  const resolved = path.resolve(FIXTURES, id)
+  const relative = path.relative(FIXTURES, resolved)
+  if (relative.startsWith("..") || path.isAbsolute(relative) || relative !== id) return ""
+  return resolved
+}
+
+function send(res, status, body, type) {
+  const payload = Buffer.from(body)
+  res.writeHead(status, {
+    "Content-Type": type || "text/plain; charset=utf-8",
+    "Content-Length": payload.length,
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'none'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Referrer-Policy": "no-referrer",
+  })
+  res.end(payload)
+}
+
+function sendJson(res, status, value) {
+  send(res, status, JSON.stringify(value), "application/json; charset=utf-8")
+}
+
+function loopback(req) {
+  const address = req.socket.remoteAddress
+  return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1"
+}
+
+function hostOk(req) {
+  const host = String(req.headers.host || "")
+  const port = req.socket.localPort
+  return host === "127.0.0.1:" + port || host === "localhost:" + port
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    let size = 0
+    req.on("data", (chunk) => {
+      size += chunk.length
+      if (size > 2048) {
+        reject(new Error("body too large"))
+        req.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")))
+    req.on("error", reject)
+  })
+}
+
+function executeScenario(id) {
+  const dir = fixtureDir(id)
+  if (!dir) return { status: 400, body: { ok: false, errors: ["unknown scenario"] } }
+  const result = run({
+    fixtureDir: dir,
+    outRoot: OUT,
+    runId: "ui-" + id,
+  })
+  if (!result.ok) return { status: 422, body: { ok: false, errors: result.errors, stoppingPoint: result.stoppingPoint } }
+  const statePath = path.join(result.outDir, "state.json")
+  const state = JSON.parse(fs.readFileSync(statePath, "utf8"))
+  const files = {}
+  for (const name of result.files) {
+    if (!REPORTS.has(name)) continue
+    const full = path.resolve(result.outDir, name)
+    const relative = path.relative(result.outDir, full)
+    if (relative !== name) continue
+    files[name] = fs.readFileSync(full, "utf8")
+  }
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      scenarioId: id,
+      runId: state.runId,
+      stoppingPoint: state.stoppingPoint,
+      recommendation: state.recommendation,
+      actionIds: state.actionIds,
+      sourceMinimum: state.sourceMinimum,
+      simulatedMinimum: state.simulatedMinimum,
+      fictional: state.fictional === true,
+      files,
+    },
+  }
+}
+
+function handle(req, res) {
+  if (!loopback(req) || !hostOk(req)) {
+    send(res, 403, "forbidden")
+    return
+  }
+  let pathname = ""
+  try {
+    pathname = new URL(req.url || "/", "http://127.0.0.1").pathname
+  } catch (error) {
+    send(res, 400, "bad request")
+    return
+  }
+  if (pathname.indexOf("..") !== -1 || pathname.indexOf("\\") !== -1 || pathname.indexOf("\0") !== -1) {
+    send(res, 400, "bad request")
+    return
+  }
+  if (req.method === "GET" && Object.prototype.hasOwnProperty.call(STATIC, pathname)) {
+    const filename = STATIC[pathname]
+    const full = path.resolve(PUBLIC, filename)
+    if (path.relative(PUBLIC, full) !== filename) {
+      send(res, 400, "bad request")
+      return
+    }
+    send(res, 200, fs.readFileSync(full), TYPES[path.extname(filename)])
+    return
+  }
+  if (req.method === "GET" && pathname === "/api/scenarios") {
+    sendJson(res, 200, { scenarios: SCENARIOS })
+    return
+  }
+  if (req.method === "POST" && pathname === "/api/run") {
+    const type = String(req.headers["content-type"] || "")
+    if (type.indexOf("application/json") !== 0) {
+      sendJson(res, 415, { ok: false, errors: ["content type must be application/json"] })
+      return
+    }
+    readBody(req).then((raw) => {
+      let body = null
+      try {
+        body = JSON.parse(raw)
+      } catch (error) {
+        sendJson(res, 400, { ok: false, errors: ["malformed JSON"] })
+        return
+      }
+      if (!body || typeof body.scenarioId !== "string" || Object.keys(body).length !== 1) {
+        sendJson(res, 400, { ok: false, errors: ["scenarioId is required"] })
+        return
+      }
+      const outcome = executeScenario(body.scenarioId)
+      sendJson(res, outcome.status, outcome.body)
+    }).catch(() => {
+      if (!res.headersSent) sendJson(res, 400, { ok: false, errors: ["request rejected"] })
+    })
+    return
+  }
+  send(res, 404, "not found")
+}
+
+function createDemoServer() {
+  return http.createServer(handle)
+}
+
+function listen() {
+  assertNodeVersion()
+  if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535) throw new Error("invalid port")
+  const server = createDemoServer()
+  server.listen(PORT, HOST, () => {
+    const address = server.address()
+    process.stdout.write("listening http://127.0.0.1:" + address.port + "/\n")
+  })
+  return server
+}
+
+if (require.main === module) listen()
+
+module.exports = { createDemoServer, listen, SCENARIOS, HOST }
