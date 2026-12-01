@@ -1,0 +1,101 @@
+{
+  "retrievalScope": "complete",
+  "cases": [
+    {
+      "caseId": "SF-NPFA-01",
+      "accountId": "ACCT-NPFA-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-11T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "null"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "harbor radio note 1"
+      },
+      "impact": {
+        "state": "value",
+        "value": "radio check delayed"
+      },
+      "troubleshooting": "empty",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "in_escalation",
+      "severity": "low"
+    },
+    {
+      "caseId": "SF-NPFA-02",
+      "accountId": "ACCT-NPFA-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-11T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "null"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "harbor radio note 2"
+      },
+      "impact": {
+        "state": "value",
+        "value": "radio check delayed"
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "routine",
+      "severity": "low"
+    },
+    {
+      "caseId": "SF-NPFA-03",
+      "accountId": "ACCT-NPFA-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-11T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "null"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "harbor radio note 3"
+      },
+      "impact": {
+        "state": "value",
+        "value": "radio check delayed"
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "routine",
+      "severity": "low"
+    }
+  ]
+}

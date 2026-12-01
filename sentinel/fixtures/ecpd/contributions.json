@@ -1,0 +1,22 @@
+{
+  "fictional": true,
+  "contributions": [
+    {
+      "contributionId": "contrib-1",
+      "eventAt": "2026-11-02T10:05:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T10:05:00-05:00",
+      "actorRole": "technical_support",
+      "role": "Technical Support",
+      "action": "Accepted the fictional urgent handoff",
+      "decision": {
+        "state": "value",
+        "value": "start the existing urgent path"
+      },
+      "outcome": {
+        "state": "value",
+        "value": "handoff recorded"
+      },
+      "sourceId": "msg-ecpd-1"
+    }
+  ]
+}

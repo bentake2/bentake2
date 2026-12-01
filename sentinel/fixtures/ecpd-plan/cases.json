@@ -1,0 +1,443 @@
+{
+  "retrievalScope": "complete",
+  "cases": [
+    {
+      "caseId": "SF-ECPD-01",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "fictional note SF-ECPD-01"
+      },
+      "impact": {
+        "state": "value",
+        "value": "cameras offline at Main Station"
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "value",
+        "value": "Main"
+      },
+      "symptomWindow": {
+        "state": "value",
+        "value": "w1"
+      },
+      "scope": "in_escalation",
+      "severity": "urgent"
+    },
+    {
+      "caseId": "SF-ECPD-02",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "fictional note SF-ECPD-02"
+      },
+      "impact": {
+        "state": "value",
+        "value": "cameras reported dropping"
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "value",
+        "value": "Annex"
+      },
+      "symptomWindow": {
+        "state": "value",
+        "value": "w2"
+      },
+      "scope": "in_escalation",
+      "severity": "high"
+    },
+    {
+      "caseId": "SF-ECPD-03",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "null"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "Cameras dropping again"
+      },
+      "impact": {
+        "state": "value",
+        "value": "cameras reported dropping"
+      },
+      "troubleshooting": {
+        "state": "unknown"
+      },
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "in_escalation",
+      "severity": "medium"
+    },
+    {
+      "caseId": "SF-ECPD-04",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "fictional note SF-ECPD-04"
+      },
+      "impact": {
+        "state": "value",
+        "value": "cameras reported dropping"
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "in_escalation",
+      "severity": "medium"
+    },
+    {
+      "caseId": "SF-ECPD-05",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "fictional note SF-ECPD-05"
+      },
+      "impact": {
+        "state": "value",
+        "value": "cameras reported dropping"
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "in_escalation",
+      "severity": "high"
+    },
+    {
+      "caseId": "SF-ECPD-06",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "fictional note SF-ECPD-06"
+      },
+      "impact": {
+        "state": "value",
+        "value": "cameras reported dropping"
+      },
+      "troubleshooting": "empty",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "in_escalation",
+      "severity": "medium"
+    },
+    {
+      "caseId": "SF-ECPD-07",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "fictional note SF-ECPD-07"
+      },
+      "impact": {
+        "state": "value",
+        "value": "cameras reported dropping"
+      },
+      "troubleshooting": "empty",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "in_escalation",
+      "severity": "medium"
+    },
+    {
+      "caseId": "SF-ECPD-08",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "fictional note SF-ECPD-08"
+      },
+      "impact": {
+        "state": "value",
+        "value": "cameras reported dropping"
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "value",
+        "value": "Main"
+      },
+      "symptomWindow": {
+        "state": "value",
+        "value": "w1"
+      },
+      "scope": "in_escalation",
+      "severity": "medium"
+    },
+    {
+      "caseId": "SF-ECPD-09",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "fictional note SF-ECPD-09"
+      },
+      "impact": {
+        "state": "value",
+        "value": "cameras reported dropping"
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "value",
+        "value": "Main"
+      },
+      "symptomWindow": {
+        "state": "value",
+        "value": "w1"
+      },
+      "scope": "in_escalation",
+      "severity": "medium"
+    },
+    {
+      "caseId": "SF-ECPD-10",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "training"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "fictional note SF-ECPD-10"
+      },
+      "impact": {
+        "state": "value",
+        "value": "cameras reported dropping"
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "in_escalation",
+      "severity": "low"
+    },
+    {
+      "caseId": "SF-ECPD-11",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "fictional note SF-ECPD-11"
+      },
+      "impact": {
+        "state": "value",
+        "value": "cameras reported dropping"
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "routine",
+      "severity": "low"
+    },
+    {
+      "caseId": "SF-ECPD-12",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "fictional note SF-ECPD-12"
+      },
+      "impact": {
+        "state": "value",
+        "value": "cameras reported dropping"
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "in_escalation",
+      "severity": "medium"
+    },
+    {
+      "caseId": "SF-OTHER-1",
+      "accountId": "OTHER-AGENCY",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "fictional note SF-OTHER-1"
+      },
+      "impact": {
+        "state": "value",
+        "value": "do not disclose"
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "in_escalation",
+      "severity": "medium"
+    }
+  ]
+}

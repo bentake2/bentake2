@@ -1,0 +1,39 @@
+{
+  "relationships": [
+    {
+      "relationshipId": "dup-explicit-08",
+      "leftId": "SF-ECPD-08",
+      "rightId": "SF-ECPD-01",
+      "basis": "explicit_source",
+      "ruleId": {
+        "state": "null"
+      },
+      "eventAt": "2026-11-02T08:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00"
+    },
+    {
+      "relationshipId": "dup-fiction-09",
+      "leftId": "SF-ECPD-09",
+      "rightId": "SF-ECPD-01",
+      "basis": "fictional_matching_rule",
+      "ruleId": {
+        "state": "value",
+        "value": "MATCH-FICTION-1"
+      },
+      "eventAt": "2026-11-02T08:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00"
+    },
+    {
+      "relationshipId": "dup-null-site",
+      "leftId": "SF-ECPD-03",
+      "rightId": "SF-ECPD-04",
+      "basis": "fictional_matching_rule",
+      "ruleId": {
+        "state": "value",
+        "value": "MATCH-FICTION-1"
+      },
+      "eventAt": "2026-11-02T08:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00"
+    }
+  ]
+}

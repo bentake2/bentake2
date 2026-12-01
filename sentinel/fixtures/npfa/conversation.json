@@ -1,0 +1,40 @@
+{
+  "conversationId": "conv-npfa",
+  "referenceLabel": "fictional-thread-conv-npfa",
+  "messages": [
+    {
+      "messageId": "msg-npfa-1",
+      "eventAt": "2026-11-02T08:12:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T08:12:00-05:00",
+      "speakerRole": "initiating_stakeholder",
+      "text": "North Pier radios failed the morning check.",
+      "operationalUrgency": "operational"
+    },
+    {
+      "messageId": "msg-npfa-2",
+      "eventAt": "2026-11-02T08:12:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T08:12:00-05:00",
+      "speakerRole": "account_executive",
+      "text": "No renewal conversation is open.",
+      "operationalUrgency": "not_operational"
+    },
+    {
+      "messageId": "msg-npfa-3",
+      "eventAt": "2026-11-02T08:12:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T08:12:00-05:00",
+      "speakerRole": "csm",
+      "text": "Training can wait.",
+      "operationalUrgency": "not_operational"
+    },
+    {
+      "messageId": "msg-npfa-4",
+      "eventAt": "2026-11-02T08:12:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T08:12:00-05:00",
+      "speakerRole": "pm",
+      "text": "Please keep this on ordinary support if it is a single radio.",
+      "operationalUrgency": {
+        "state": "unknown"
+      }
+    }
+  ]
+}

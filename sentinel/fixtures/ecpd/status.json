@@ -1,0 +1,16 @@
+{
+  "updates": [
+    {
+      "updateId": "status-441-nov13",
+      "targetType": "jira",
+      "targetId": "JIRA-ECPD-441",
+      "eventAt": "2026-11-13T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-13T09:00:00-05:00",
+      "statement": "No committed delivery date. Next expected update is proposed for 2026-12-04.",
+      "deliveryDate": {
+        "state": "null"
+      },
+      "authorRole": "engineering_contact"
+    }
+  ]
+}

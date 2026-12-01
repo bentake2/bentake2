@@ -1,0 +1,22 @@
+{
+  "acts": [
+    {
+      "actId": "act-activate",
+      "action": "manual_activation",
+      "actorRole": "account_executive",
+      "at": "2026-11-02T09:40:00-05:00",
+      "evidenceIds": [
+        "msg-ecpd-1"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "value",
+        "value": "conv-ecpd"
+      },
+      "targetType": "conversation"
+    }
+  ]
+}

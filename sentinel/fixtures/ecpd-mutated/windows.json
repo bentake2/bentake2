@@ -1,0 +1,17 @@
+{
+  "windows": [
+    {
+      "windowId": "illustration-1",
+      "label": "illustration",
+      "productionCountingConvention": {
+        "state": "unresolved",
+        "decisionId": "MG-7"
+      },
+      "startExclusive": "2025-11-24T23:59:59-05:00",
+      "endInclusive": "2026-11-24T23:59:59-05:00",
+      "coverage": {
+        "state": "unknown"
+      }
+    }
+  ]
+}

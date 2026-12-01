@@ -1,0 +1,58 @@
+{
+  "acts": [
+    {
+      "actId": "act-activate",
+      "action": "manual_activation",
+      "actorRole": "account_executive",
+      "at": "2026-11-02T09:40:00-05:00",
+      "evidenceIds": [
+        "msg-ecpd-1"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "value",
+        "value": "conv-ecpd"
+      },
+      "targetType": "conversation"
+    },
+    {
+      "actId": "act-identity",
+      "action": "identity_confirmation",
+      "actorRole": "account_executive",
+      "at": "2026-11-02T11:00:00-05:00",
+      "evidenceIds": [
+        "cand-ecpd"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "value",
+        "value": "cand-ecpd"
+      },
+      "targetType": "identity"
+    },
+    {
+      "actId": "act-handoff",
+      "action": "urgent_handoff_acceptance",
+      "actorRole": "technical_support",
+      "at": "2026-11-02T11:05:00-05:00",
+      "evidenceIds": [
+        "msg-ecpd-1"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "value",
+        "value": "3bd5ac9e04cbe15f"
+      },
+      "targetType": "handoff"
+    }
+  ]
+}
