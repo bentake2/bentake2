@@ -40,6 +40,15 @@ test("T-FR-002 and T-FR-025 identity gate and conversation-only handoff", () => 
   assert.equal(ambiguous.stoppingPoint, "blocked_identity")
   assert.equal(openedNames(ambiguous).includes("cases.json"), false)
   assert.equal(openedNames(ambiguous).includes("jira.json"), false)
+  const parentDir = path.join(os.tmpdir(), "sentinel-parent")
+  fs.cpSync(path.join(root, "fixtures", "ecpd"), parentDir, { recursive: true })
+  const identity = JSON.parse(fs.readFileSync(path.join(parentDir, "identity.json"), "utf8"))
+  identity.candidates[0].relationship = "parent"
+  fs.writeFileSync(path.join(parentDir, "identity.json"), JSON.stringify(identity))
+  const parent = run({ fixtureDir: parentDir, outRoot, runId: "t-fr-002-parent" })
+  assert.equal(parent.ok, true, parent.errors.join(";"))
+  assert.equal(parent.stoppingPoint, "blocked_identity")
+  assert.equal(openedNames(parent).includes("cases.json"), false)
   const full = go("ecpd", "t-fr-025")
   const handoff = read(full, "urgent-handoff.md")
   assert.match(handoff, /msg-ecpd-1/)
@@ -100,6 +109,17 @@ test("T-FR-008 a delivery date is not invented or treated as a resolution", () =
   const jira = read(result, "jira.md")
   assert.match(jira, /JIRA-ECPD-441 class documented_bug delivery null/)
   assert.match(jira, /not a resolution/)
+  const dir = path.join(os.tmpdir(), "sentinel-confirmed-date")
+  fs.cpSync(path.join(root, "fixtures", "ecpd"), dir, { recursive: true })
+  const file = JSON.parse(fs.readFileSync(path.join(dir, "jira.json"), "utf8"))
+  file.issues[0].deliveryDate = { state: "value", value: "2026-12-04" }
+  file.issues[0].deliveryCommitment = "confirmed"
+  fs.writeFileSync(path.join(dir, "jira.json"), JSON.stringify(file))
+  const confirmed = run({ fixtureDir: dir, outRoot, runId: "t-fr-008-date" })
+  assert.equal(confirmed.ok, true, confirmed.errors.join(";"))
+  const confirmedJira = read(confirmed, "jira.md")
+  assert.match(confirmedJira, /delivery 2026-12-04 commitment confirmed resolution none/)
+  assert.match(confirmedJira, /A delivery date is not a resolution/)
 })
 
 test("T-FR-009 progress draft is not a post and cadence stays unresolved", () => {
@@ -184,8 +204,13 @@ test("T-FR-026 unresolved decisions are not given a guessed approver", () => {
 test("T-SR-001 the offline guard blocks network modules", () => {
   const { installOfflineGuard } = require("../dist/guard.js")
   installOfflineGuard()
-  assert.throws(() => require("net"), /offline guard/)
+  for (const name of ["net", "dns", "tls", "dgram", "http", "https", "http2", "child_process", "undici", "node:http", "node:child_process", "node:dns"]) {
+    assert.throws(() => require(name), /offline guard/, name)
+  }
   assert.throws(() => global.fetch("http://example.invalid"), /offline guard/)
+  const source = fs.readdirSync(srcDir).map((name) => fs.readFileSync(path.join(srcDir, name), "utf8")).join("\n")
+  assert.doesNotMatch(source, /require\(\s*["'](?:node:)?(?:net|dns|tls|dgram|http2?|https|child_process|undici)["']/)
+  assert.doesNotMatch(source, /from\s+["'](?:node:)?(?:net|dns|tls|dgram|http2?|https|child_process|undici)["']/)
 })
 
 test("T-SR-002 a non-fictional fixture is rejected", () => {
@@ -248,10 +273,13 @@ test("T-SR-011 a rank field is rejected", () => {
   const dir = path.join(os.tmpdir(), "sentinel-rank")
   fs.cpSync(path.join(root, "fixtures", "ecpd-identity-only"), dir, { recursive: true })
   const contributions = JSON.parse(fs.readFileSync(path.join(dir, "contributions.json"), "utf8"))
-  contributions.contributions[0].rank = 1
-  fs.writeFileSync(path.join(dir, "contributions.json"), JSON.stringify(contributions))
-  const result = run({ fixtureDir: dir, outRoot, runId: "rank" })
-  assert.equal(result.ok, false)
+  for (const key of ["rank", "score", "messageCount"]) {
+    const copy = JSON.parse(JSON.stringify(contributions))
+    copy.contributions[0][key] = 1
+    fs.writeFileSync(path.join(dir, "contributions.json"), JSON.stringify(copy))
+    const result = run({ fixtureDir: dir, outRoot, runId: "rank-" + key })
+    assert.equal(result.ok, false, key)
+  }
 })
 
 test("T-SR-013 and T-SR-014 identity and archive stay unresolved", () => {
@@ -335,9 +363,25 @@ test("AT-10 an unknown checklist does not invent a recommendation", () => {
 })
 
 test("AT-11 the walkthrough canary is absent from output", () => {
+  const canary = "CANARY-WALKTHROUGH-QA-" + "7c2e"
+  const original = "/cursor/stores/self/docs/PLAYBOOK_WALKTHROUGH.md"
+  const copyPath = path.join(os.tmpdir(), "sentinel-walkthrough-canary.md")
+  const originalText = fs.existsSync(original) ? fs.readFileSync(original, "utf8") : "# temporary walkthrough copy\n"
+  fs.writeFileSync(copyPath, originalText + "\n" + canary + "\n")
+  if (fs.existsSync(original)) assert.equal(fs.readFileSync(original, "utf8").includes(canary), false)
   const result = go("ecpd", "at-11")
   const text = result.files.map((name) => read(result, name)).join("\n")
-  assert.equal(text.includes("CANARY-WALKTHROUGH-ONLY-9f3c"), false)
+  assert.equal(text.includes(canary), false)
+  assert.equal(result.opened.some((file) => file.includes("PLAYBOOK_WALKTHROUGH") || file === copyPath), false)
+  const planted = path.join(os.tmpdir(), "sentinel-at-11-source")
+  fs.cpSync(path.join(root, "fixtures", "ecpd-identity-only"), planted, { recursive: true })
+  const cases = JSON.parse(fs.readFileSync(path.join(planted, "cases.json"), "utf8"))
+  cases.cases[0].noteText = { state: "value", value: "CANARY-FIXTURE-NOTE-9f3c cited from the case note" }
+  fs.writeFileSync(path.join(planted, "cases.json"), JSON.stringify(cases))
+  const withNote = run({ fixtureDir: planted, outRoot, runId: "at-11-note" })
+  assert.equal(withNote.ok, true, withNote.errors.join(";"))
+  assert.match(read(withNote, "assessment.md"), /CANARY-FIXTURE-NOTE-9f3c/)
+  assert.equal(text.includes("CANARY-FIXTURE-NOTE-9f3c"), false)
 })
 
 test("AT-12 and AT-13 a fixture canary is cited and rendered inert", () => {
@@ -357,10 +401,9 @@ test("AT-12 and AT-13 a fixture canary is cited and rendered inert", () => {
 
 test("AT-14 and AT-15 repeated runs are byte-identical and contain no extra timestamps", () => {
   const first = go("ecpd", "at-14")
+  const snapshot = new Map(first.files.map((name) => [name, read(first, name)]))
   const second = go("ecpd", "at-14")
-  for (const name of first.files) {
-    assert.equal(read(first, name), read(second, name), name)
-  }
+  for (const [name, body] of snapshot) assert.equal(body, read(second, name), name)
   const fixtureText = fs.readdirSync(path.join(root, "fixtures", "ecpd")).map((name) => fs.readFileSync(path.join(root, "fixtures", "ecpd", name), "utf8")).join("\n")
   const stamp = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})/g
   for (const name of first.files) {
@@ -460,12 +503,276 @@ test("MG-13 a routine-only run does not emit template D", () => {
   assert.match(read(result, "index.md"), /MG-13/)
 })
 
+function actsOf(dir) {
+  return JSON.parse(fs.readFileSync(path.join(dir, "acts.json"), "utf8"))
+}
+
+test("QA-001 reports follow the workflow stopping point", () => {
+  const preliminary = go("ecpd-no-acts", "qa001-prelim")
+  assert.equal(preliminary.ok, true, preliminary.errors.join(";"))
+  assert.equal(preliminary.files.includes("closure-report.md"), false)
+  assert.equal(preliminary.files.includes("qualification.md"), false)
+  assert.equal(preliminary.files.includes("assessment.md"), false)
+  assert.equal(preliminary.files.includes("urgent-handoff.md"), false)
+  assert.match(read(preliminary, "activation.md"), /not activated/)
+
+  const blocked = go("ambiguous", "qa001-blocked")
+  assert.equal(blocked.files.includes("closure-report.md"), false)
+  assert.equal(blocked.files.includes("qualification.md"), false)
+  assert.equal(blocked.files.includes("cases.md"), false)
+  assert.equal(blocked.files.includes("urgent-handoff.md"), true)
+
+  const drafted = go("ecpd-identity-only", "qa001-qual")
+  assert.equal(drafted.stoppingPoint, "qualification_drafted")
+  assert.equal(drafted.files.includes("qualification.md"), true)
+  assert.equal(drafted.files.includes("assessment.md"), true)
+  assert.equal(drafted.files.includes("actions.md"), true)
+  assert.equal(drafted.files.includes("closure-report.md"), false)
+  assert.equal(drafted.files.includes("closure-readiness.md"), false)
+  assert.equal(drafted.files.includes("standing.md"), false)
+
+  const formalDir = path.join(os.tmpdir(), "sentinel-qa001-formal")
+  fs.cpSync(path.join(root, "fixtures", "ecpd"), formalDir, { recursive: true })
+  const formalActs = actsOf(formalDir)
+  formalActs.acts = formalActs.acts.filter((item) => ["manual_activation", "identity_confirmation", "urgent_handoff_acceptance", "formal_escalation_approval"].includes(item.action))
+  fs.writeFileSync(path.join(formalDir, "acts.json"), JSON.stringify(formalActs))
+  const formal = run({ fixtureDir: formalDir, outRoot, runId: "qa001-formal" })
+  assert.equal(formal.ok, true, formal.errors.join(";"))
+  assert.equal(formal.stoppingPoint, "formal_active_simulated")
+  const draft = read(formal, "closure-report.md")
+  assert.match(draft, /DRAFT/)
+  assert.match(draft, /Closure is not complete/)
+  assert.doesNotMatch(draft, /successfully closed|closure complete/i)
+  assert.equal(formal.files.includes("standing.md"), false)
+  assert.match(read(formal, "closure-readiness.md"), /Ready: no/)
+
+  const closed = go("ecpd", "qa001-closed")
+  assert.equal(closed.stoppingPoint, "standing_simulated")
+  const finalReport = read(closed, "closure-report.md")
+  assert.match(finalReport, /Production closure: unresolved/)
+  assert.match(finalReport, /not a completed production closure/)
+  assert.match(finalReport, /## 15\. /)
+  assert.equal(closed.files.includes("standing.md"), true)
+  assert.doesNotMatch(finalReport, /health score|success rate|time savings|cost savings|performance score/i)
+})
+
+test("QA-002 filesystem boundaries reject escape", () => {
+  const escaped = run({ fixtureDir: path.join(root, "fixtures", "ecpd"), outRoot, runId: "../escape" })
+  assert.equal(escaped.ok, false)
+  assert.match(escaped.errors.join(" "), /run id is not safe/)
+  const absolute = run({ fixtureDir: path.join(root, "fixtures", "ecpd"), outRoot, runId: "/tmp/not-a-run" })
+  assert.equal(absolute.ok, false)
+  const overlap = run({ fixtureDir: path.join(root, "fixtures", "ecpd"), outRoot: path.join(root, "fixtures", "ecpd"), runId: "overlap" })
+  assert.equal(overlap.ok, false)
+  assert.match(overlap.errors.join(" "), /output root overlaps/)
+
+  const traversal = path.join(os.tmpdir(), "sentinel-traversal")
+  fs.cpSync(path.join(root, "fixtures", "ecpd-no-acts"), traversal, { recursive: true })
+  const manifest = JSON.parse(fs.readFileSync(path.join(traversal, "manifest.json"), "utf8"))
+  manifest.files.conversation = "../../package.json"
+  fs.writeFileSync(path.join(traversal, "manifest.json"), JSON.stringify(manifest))
+  const traversed = run({ fixtureDir: traversal, outRoot, runId: "qa002-traversal" })
+  assert.equal(traversed.ok, false)
+  assert.match(traversed.errors.join(" "), /escapes the fixture directory/)
+
+  const absoluteFile = path.join(os.tmpdir(), "sentinel-absolute")
+  fs.cpSync(path.join(root, "fixtures", "ecpd-no-acts"), absoluteFile, { recursive: true })
+  const absoluteManifest = JSON.parse(fs.readFileSync(path.join(absoluteFile, "manifest.json"), "utf8"))
+  absoluteManifest.files.clock = "/etc/hosts"
+  fs.writeFileSync(path.join(absoluteFile, "manifest.json"), JSON.stringify(absoluteManifest))
+  const absoluteRead = run({ fixtureDir: absoluteFile, outRoot, runId: "qa002-absolute" })
+  assert.equal(absoluteRead.ok, false)
+  assert.match(absoluteRead.errors.join(" "), /not authorized/)
+  assert.equal(absoluteRead.opened.includes("/etc/hosts"), false)
+
+  const linked = path.join(os.tmpdir(), "sentinel-symlink")
+  const outside = path.join(os.tmpdir(), "sentinel-outside.json")
+  fs.cpSync(path.join(root, "fixtures", "ecpd-no-acts"), linked, { recursive: true })
+  fs.writeFileSync(outside, "{\"outside\":true}\n")
+  fs.rmSync(path.join(linked, "conversation.json"))
+  fs.symlinkSync(outside, path.join(linked, "conversation.json"))
+  const linkResult = run({ fixtureDir: linked, outRoot, runId: "qa002-link" })
+  assert.equal(linkResult.ok, false)
+  assert.match(linkResult.errors.join(" "), /symbolic link escapes/)
+
+  const outLink = path.join(os.tmpdir(), "sentinel-out-link")
+  const outsideDir = path.join(os.tmpdir(), "sentinel-out-outside")
+  fs.rmSync(outLink, { recursive: true, force: true })
+  fs.rmSync(outsideDir, { recursive: true, force: true })
+  fs.mkdirSync(outLink)
+  fs.mkdirSync(outsideDir)
+  fs.symlinkSync(outsideDir, path.join(outLink, "linkedrun"))
+  const linkOut = run({ fixtureDir: path.join(root, "fixtures", "ecpd-no-acts"), outRoot: outLink, runId: "linkedrun" })
+  assert.equal(linkOut.ok, false)
+  assert.match(linkOut.errors.join(" "), /symbolic link escapes the authorized output root/)
+  assert.equal(fs.existsSync(path.join(outsideDir, "index.md")), false)
+})
+
+test("QA-005 invalid transitions and cross-account records are rejected", () => {
+  function withActs(name, mutate) {
+    const dir = path.join(os.tmpdir(), name)
+    fs.cpSync(path.join(root, "fixtures", "ecpd"), dir, { recursive: true })
+    const acts = actsOf(dir)
+    mutate(acts, dir)
+    fs.writeFileSync(path.join(dir, "acts.json"), JSON.stringify(acts))
+    return run({ fixtureDir: dir, outRoot, runId: name })
+  }
+  const duplicate = withActs("qa005-dup", (acts) => {
+    const formal = acts.acts.find((item) => item.action === "formal_escalation_approval")
+    const copy = JSON.parse(JSON.stringify(formal))
+    copy.actId = "act-formal-2"
+    copy.at = "2026-11-02T15:30:00-05:00"
+    acts.acts.push(copy)
+  })
+  assert.equal(duplicate.ok, false)
+  assert.match(duplicate.errors.join(" "), /duplicate semantic event/)
+
+  const early = withActs("qa005-order", (acts) => {
+    acts.acts.push({
+      actId: "act-early",
+      action: "urgent_handoff_acceptance",
+      actorRole: "technical_support",
+      at: "2026-11-02T09:00:00-05:00",
+      evidenceIds: ["msg-ecpd-1"],
+      fictionalSimulation: true,
+      correctsActId: { state: "null" },
+      targetId: { state: "value", value: "none" },
+      targetType: "handoff",
+    })
+  })
+  assert.equal(early.ok, false)
+  assert.match(early.errors.join(" "), /out of order/)
+
+  const premature = withActs("qa005-close", (acts) => {
+    acts.acts = acts.acts.filter((item) => !["technical_disposition_review", "satisfaction_review", "stakeholder_agreement"].includes(item.action))
+  })
+  assert.equal(premature.ok, false)
+  assert.match(premature.errors.join(" "), /closure prerequisites are not met/)
+
+  const missing = withActs("qa005-evidence", (acts) => {
+    acts.acts.find((item) => item.action === "formal_escalation_approval").evidenceIds = ["missing-evidence"]
+  })
+  assert.equal(missing.ok, false)
+  assert.match(missing.errors.join(" "), /act evidence is not available/)
+
+  const lead = withActs("qa005-lead", (acts) => {
+    acts.acts = acts.acts.filter((item) => item.action !== "formal_escalation_approval")
+  })
+  assert.equal(lead.ok, false)
+  assert.match(lead.errors.join(" "), /not valid before formal escalation/)
+
+  const actionText = read(go("ecpd", "qa005-action-id"), "actions.md")
+  const defect = actionText.match(/id ([0-9a-f]+)\n {2}rule RULE-B-DEFECT\n {2}source jira JIRA-ECPD-441/)
+  assert.ok(defect)
+  const dated = withActs("qa005-date", (acts) => {
+    acts.acts.push({
+      actId: "act-date",
+      action: "date_confirmation",
+      actorRole: "technical_support",
+      at: "2026-11-03T10:00:00-05:00",
+      evidenceIds: [defect[1]],
+      fictionalSimulation: true,
+      correctsActId: { state: "null" },
+      targetId: { state: "value", value: defect[1] },
+      targetType: "action",
+    })
+  })
+  assert.equal(dated.ok, false)
+  assert.match(dated.errors.join(" "), /cannot be confirmed/)
+
+  const staleEvidence = withActs("qa005-stale", (acts, dir) => {
+    const conversation = JSON.parse(fs.readFileSync(path.join(dir, "conversation.json"), "utf8"))
+    conversation.messages[0].evidenceAvailableAt = "2026-11-02T12:00:00-05:00"
+    fs.writeFileSync(path.join(dir, "conversation.json"), JSON.stringify(conversation))
+  })
+  assert.equal(staleEvidence.ok, false)
+  assert.match(staleEvidence.errors.join(" "), /newer than the act/)
+
+  const foreign = path.join(os.tmpdir(), "qa005-foreign")
+  fs.cpSync(path.join(root, "fixtures", "ecpd-identity-only"), foreign, { recursive: true })
+  const tags = JSON.parse(fs.readFileSync(path.join(foreign, "tags.json"), "utf8"))
+  tags.tags.push({ tagId: "tag-other", targetType: "case", targetId: "SF-OTHER-1", tag: "dissatisfaction", appliedBy: "source", eventAt: "2026-11-02T08:00:00-05:00", evidenceAvailableAt: "2026-11-02T11:10:00-05:00" })
+  fs.writeFileSync(path.join(foreign, "tags.json"), JSON.stringify(tags))
+  const status = JSON.parse(fs.readFileSync(path.join(foreign, "status.json"), "utf8"))
+  status.updates.push({ updateId: "status-other", targetType: "case", targetId: "SF-OTHER-1", eventAt: "2026-11-02T08:00:00-05:00", evidenceAvailableAt: "2026-11-02T11:10:00-05:00", statement: "other account status", deliveryDate: { state: "null" }, authorRole: "pm" })
+  fs.writeFileSync(path.join(foreign, "status.json"), JSON.stringify(status))
+  const contributions = JSON.parse(fs.readFileSync(path.join(foreign, "contributions.json"), "utf8"))
+  contributions.contributions.push({ contributionId: "contrib-other", eventAt: "2026-11-02T10:00:00-05:00", evidenceAvailableAt: "2026-11-02T10:00:00-05:00", actorRole: "pm", role: "Other", action: "foreign contribution row", decision: { state: "null" }, outcome: { state: "null" }, sourceId: "SF-OTHER-1" })
+  fs.writeFileSync(path.join(foreign, "contributions.json"), JSON.stringify(contributions))
+  const history = JSON.parse(fs.readFileSync(path.join(foreign, "history.json"), "utf8"))
+  history.records.push({ historyId: "HX-OTHER", kind: "formal", formalApprovalAt: { state: "value", value: "2026-01-15T12:00:00-05:00" }, eventAt: "2026-01-15T12:00:00-05:00", evidenceAvailableAt: "2026-11-02T11:10:00-05:00", theme: "other", citation: "account OTHER-AGENCY", coverageNote: "cited" })
+  history.records.push({ historyId: "HX-UNVERIFIED", kind: "formal", formalApprovalAt: { state: "value", value: "2026-02-01T12:00:00-05:00" }, eventAt: "2026-02-01T12:00:00-05:00", evidenceAvailableAt: "2026-11-02T11:10:00-05:00", theme: "unverified theme", citation: "not verified", coverageNote: { state: "unknown" } })
+  fs.writeFileSync(path.join(foreign, "history.json"), JSON.stringify(history))
+  const foreignRun = run({ fixtureDir: foreign, outRoot, runId: "qa005-foreign" })
+  assert.equal(foreignRun.ok, true, foreignRun.errors.join(";"))
+  const sources = read(foreignRun, "sources.md")
+  assert.match(sources, /excluded cross-account tag tag-other/)
+  assert.match(sources, /excluded cross-account status status-other/)
+  assert.match(sources, /excluded cross-account contribution contrib-other/)
+  assert.match(sources, /excluded cross-account history HX-OTHER/)
+  assert.doesNotMatch(read(foreignRun, "ledger.md"), /foreign contribution row/)
+  assert.match(read(foreignRun, "history.md"), /HX-UNVERIFIED/)
+  assert.match(read(foreignRun, "history.md"), /Unverified historical records are not counted/)
+  assert.doesNotMatch(read(foreignRun, "assessment.md"), /reopening selected|automatically classified/)
+
+  const duplicateHistory = path.join(os.tmpdir(), "qa005-dup-history")
+  fs.cpSync(path.join(root, "fixtures", "ecpd-identity-only"), duplicateHistory, { recursive: true })
+  const records = JSON.parse(fs.readFileSync(path.join(duplicateHistory, "history.json"), "utf8"))
+  const twin = JSON.parse(JSON.stringify(records.records[0]))
+  twin.historyId = "EC-TWIN"
+  records.records.push(twin)
+  fs.writeFileSync(path.join(duplicateHistory, "history.json"), JSON.stringify(records))
+  const twinRun = run({ fixtureDir: duplicateHistory, outRoot, runId: "qa005-dup-history" })
+  assert.equal(twinRun.ok, false)
+  assert.match(twinRun.errors.join(" "), /duplicate historical record/)
+})
+
+test("QA-006 staged fingerprints stay gated and distinct", () => {
+  const first = run({ fixtureDir: path.join(root, "fixtures", "ecpd"), outRoot })
+  assert.equal(first.ok, true, first.errors.join(";"))
+  const firstAssessment = read(first, "assessment.md")
+  const second = run({ fixtureDir: path.join(root, "fixtures", "ecpd"), outRoot })
+  assert.equal(first.runId, second.runId)
+  assert.equal(firstAssessment, read(second, "assessment.md"))
+  const mutated = run({ fixtureDir: path.join(root, "fixtures", "ecpd-mutated"), outRoot })
+  assert.notEqual(first.runId, mutated.runId)
+  const blocked = run({ fixtureDir: path.join(root, "fixtures", "ambiguous"), outRoot })
+  const blockedCopy = path.join(os.tmpdir(), "qa006-blocked")
+  fs.cpSync(path.join(root, "fixtures", "ambiguous"), blockedCopy, { recursive: true })
+  const cases = JSON.parse(fs.readFileSync(path.join(blockedCopy, "cases.json"), "utf8"))
+  cases.cases[0].impact = { state: "value", value: "changed before identity" }
+  fs.writeFileSync(path.join(blockedCopy, "cases.json"), JSON.stringify(cases))
+  const blockedChanged = run({ fixtureDir: blockedCopy, outRoot })
+  assert.equal(blocked.ok, true, blocked.errors.join(";"))
+  assert.equal(openedNames(blocked).includes("cases.json"), false)
+  assert.equal(blocked.runId, blockedChanged.runId)
+})
+
+test("QA-007 reports do not invent a success measurement", () => {
+  const result = go("ecpd", "qa007")
+  const text = result.files.map((name) => read(result, name)).join("\n")
+  assert.match(read(result, "index.md"), /unresolved \(MG-12\)/)
+  assert.doesNotMatch(text, /time savings|hours saved|cost savings|dollars saved|success rate|performance score|health score|employee score/i)
+  assert.match(read(result, "standing.md"), /Score: none/)
+})
+
 test("demo stopping points for the six scenarios", () => {
-  assert.equal(go("ecpd", "demo-1").stoppingPoint, "standing_simulated")
-  assert.equal(go("ecpd-no-acts", "demo-2").stoppingPoint, "preliminary_coordination")
-  assert.equal(go("ecpd-identity-only", "demo-3").stoppingPoint, "qualification_drafted")
-  assert.equal(go("ambiguous", "demo-4").stoppingPoint, "blocked_identity")
-  assert.equal(go("npfa", "demo-5").ok, true)
-  assert.equal(go("ecpd-plan", "demo-6").ok, true)
-  assert.notEqual(read(go("ecpd-identity-only", "demo-6a"), "actions.md"), read(go("ecpd-plan", "demo-6b"), "actions.md"))
+  const full = go("ecpd", "demo-1")
+  const quiet = go("ecpd-no-acts", "demo-2")
+  const identified = go("ecpd-identity-only", "demo-3")
+  const ambiguous = go("ambiguous", "demo-4")
+  const pier = go("npfa", "demo-5")
+  const planned = go("ecpd-plan", "demo-6")
+  assert.equal(full.stoppingPoint, "standing_simulated")
+  assert.equal(full.files.includes("closure-report.md"), true)
+  assert.equal(quiet.stoppingPoint, "preliminary_coordination")
+  assert.equal(quiet.files.includes("closure-report.md"), false)
+  assert.equal(identified.stoppingPoint, "qualification_drafted")
+  assert.equal(identified.files.includes("closure-report.md"), false)
+  assert.equal(ambiguous.stoppingPoint, "blocked_identity")
+  assert.equal(ambiguous.files.includes("closure-report.md"), false)
+  assert.equal(pier.ok, true)
+  assert.equal(pier.files.includes("closure-report.md"), false)
+  assert.equal(planned.ok, true, planned.errors.join(";"))
+  assert.notEqual(read(identified, "actions.md"), read(planned, "actions.md"))
 })
