@@ -16,11 +16,11 @@
       },
       "noteText": {
         "state": "value",
-        "value": "harbor radio note 1"
+        "value": "Morning radio check failed at the harbor station."
       },
       "impact": {
         "state": "value",
-        "value": "radio check delayed"
+        "value": "Harbor radio check failed."
       },
       "troubleshooting": "empty",
       "relatedIds": [],
@@ -48,11 +48,11 @@
       },
       "noteText": {
         "state": "value",
-        "value": "harbor radio note 2"
+        "value": "A spare radio battery was requested. This is not the failed check."
       },
       "impact": {
         "state": "value",
-        "value": "radio check delayed"
+        "value": "Spare radio battery request."
       },
       "troubleshooting": "present",
       "relatedIds": [],
@@ -80,11 +80,11 @@
       },
       "noteText": {
         "state": "value",
-        "value": "harbor radio note 3"
+        "value": "Training on the new channel can wait."
       },
       "impact": {
         "state": "value",
-        "value": "radio check delayed"
+        "value": "Channel training can wait."
       },
       "troubleshooting": "present",
       "relatedIds": [],

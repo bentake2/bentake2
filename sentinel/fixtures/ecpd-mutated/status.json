@@ -1,6 +1,18 @@
 {
   "updates": [
     {
+      "updateId": "status-441-nov4",
+      "targetType": "jira",
+      "targetId": "JIRA-ECPD-441",
+      "eventAt": "2026-11-04T15:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-04T15:00:00-05:00",
+      "statement": "Technical Support recorded the published reconnect workaround on the Main Station outage. It has not been validated with the agency. No delivery date is recorded.",
+      "deliveryDate": {
+        "state": "null"
+      },
+      "authorRole": "technical_support"
+    },
+    {
       "updateId": "status-441-nov13",
       "targetType": "jira",
       "targetId": "JIRA-ECPD-441",

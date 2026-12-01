@@ -17,14 +17,16 @@
       },
       "noteText": {
         "state": "value",
-        "value": "fictional note SF-ECPD-01"
+        "value": "Main Station body cameras drop offline after a short network blip, and the end-of-shift upload does not finish."
       },
       "impact": {
         "state": "value",
         "value": "cameras offline at Main Station"
       },
       "troubleshooting": "present",
-      "relatedIds": [],
+      "relatedIds": [
+        "JIRA-ECPD-441"
+      ],
       "site": {
         "state": "value",
         "value": "Main"
@@ -52,11 +54,11 @@
       },
       "noteText": {
         "state": "value",
-        "value": "fictional note SF-ECPD-02"
+        "value": "The Annex interview-room recording stopped when that camera dropped."
       },
       "impact": {
         "state": "value",
-        "value": "cameras reported dropping"
+        "value": "Annex interview-room camera drops during recorded interviews."
       },
       "troubleshooting": "present",
       "relatedIds": [],
@@ -86,11 +88,11 @@
       },
       "noteText": {
         "state": "value",
-        "value": "Cameras dropping again"
+        "value": "Cameras dropping again at the evidence desk, and the case owner field is empty."
       },
       "impact": {
         "state": "value",
-        "value": "cameras reported dropping"
+        "value": "Evidence-desk camera drops while staff are checking in property."
       },
       "troubleshooting": {
         "state": "unknown"
@@ -121,11 +123,11 @@
       },
       "noteText": {
         "state": "value",
-        "value": "fictional note SF-ECPD-04"
+        "value": "Patrol uploads sit in the queue after vehicles return. This is not the Annex camera drop."
       },
       "impact": {
         "state": "value",
-        "value": "cameras reported dropping"
+        "value": "Evidence upload queue stalls after patrol returns."
       },
       "troubleshooting": "present",
       "relatedIds": [],
@@ -154,11 +156,11 @@
       },
       "noteText": {
         "state": "value",
-        "value": "fictional note SF-ECPD-05"
+        "value": "Vehicles leave the south garage with cameras that did not charge."
       },
       "impact": {
         "state": "value",
-        "value": "cameras reported dropping"
+        "value": "South garage dock does not charge the fleet cameras."
       },
       "troubleshooting": "present",
       "relatedIds": [],
@@ -187,11 +189,11 @@
       },
       "noteText": {
         "state": "value",
-        "value": "fictional note SF-ECPD-06"
+        "value": "The in-car camera will not record, and the troubleshooting field is empty."
       },
       "impact": {
         "state": "value",
-        "value": "cameras reported dropping"
+        "value": "In-car camera will not record."
       },
       "troubleshooting": "empty",
       "relatedIds": [],
@@ -220,11 +222,11 @@
       },
       "noteText": {
         "state": "value",
-        "value": "fictional note SF-ECPD-07"
+        "value": "Battery replacements are mentioned, and the troubleshooting field is empty."
       },
       "impact": {
         "state": "value",
-        "value": "cameras reported dropping"
+        "value": "Body-camera battery replacements have no troubleshooting note."
       },
       "troubleshooting": "empty",
       "relatedIds": [],
@@ -253,11 +255,11 @@
       },
       "noteText": {
         "state": "value",
-        "value": "fictional note SF-ECPD-08"
+        "value": "Second case for the same Main Station outage already recorded on SF-ECPD-01."
       },
       "impact": {
         "state": "value",
-        "value": "cameras reported dropping"
+        "value": "Repeat record of the Main Station outage."
       },
       "troubleshooting": "present",
       "relatedIds": [],
@@ -288,11 +290,11 @@
       },
       "noteText": {
         "state": "value",
-        "value": "fictional note SF-ECPD-09"
+        "value": "Same site and symptom window as SF-ECPD-01. The match is recorded, not decided."
       },
       "impact": {
         "state": "value",
-        "value": "cameras reported dropping"
+        "value": "Main Station outage in the same symptom window."
       },
       "troubleshooting": "present",
       "relatedIds": [],
@@ -323,11 +325,11 @@
       },
       "noteText": {
         "state": "value",
-        "value": "fictional note SF-ECPD-10"
+        "value": "A trainer asked for the new evidence-sync steps. This is not an outage."
       },
       "impact": {
         "state": "value",
-        "value": "cameras reported dropping"
+        "value": "Training request for the new evidence-sync steps."
       },
       "troubleshooting": "present",
       "relatedIds": [],
@@ -356,11 +358,11 @@
       },
       "noteText": {
         "state": "value",
-        "value": "fictional note SF-ECPD-11"
+        "value": "A user asked how to export one clip. This is not an outage."
       },
       "impact": {
         "state": "value",
-        "value": "cameras reported dropping"
+        "value": "Question about exporting one clip."
       },
       "troubleshooting": "present",
       "relatedIds": [],
@@ -389,14 +391,16 @@
       },
       "noteText": {
         "state": "value",
-        "value": "fictional note SF-ECPD-12"
+        "value": "The lobby camera stays up only when staff use the published reconnect workaround."
       },
       "impact": {
         "state": "value",
-        "value": "cameras reported dropping"
+        "value": "Lobby camera stays up only with the published reconnect workaround."
       },
       "troubleshooting": "present",
-      "relatedIds": [],
+      "relatedIds": [
+        "JIRA-ECPD-441"
+      ],
       "site": {
         "state": "null"
       },
@@ -422,7 +426,7 @@
       },
       "noteText": {
         "state": "value",
-        "value": "fictional note SF-OTHER-1"
+        "value": "Other agency record. Do not disclose."
       },
       "impact": {
         "state": "value",

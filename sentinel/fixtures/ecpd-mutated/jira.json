@@ -4,7 +4,7 @@
     {
       "issueId": "JIRA-ECPD-441",
       "accountId": "ACCT-ECPD-FICTION",
-      "summary": "Camera reconnect fails after a network blip",
+      "summary": "Camera reconnect fails after a network blip at Main Station",
       "class": "documented_bug",
       "workaroundText": {
         "state": "value",
@@ -31,7 +31,7 @@
     {
       "issueId": "JIRA-ECPD-442",
       "accountId": "ACCT-ECPD-FICTION",
-      "summary": "Firmware at one site",
+      "summary": "Firmware version at the south garage is not confirmed",
       "class": {
         "state": "unknown"
       },
@@ -60,7 +60,7 @@
     {
       "issueId": "JIRA-ECPD-443",
       "accountId": "ACCT-ECPD-FICTION",
-      "summary": "Dashboard request",
+      "summary": "Shift dashboard request, recorded as an enhancement rather than a defect",
       "class": "enhancement",
       "workaroundText": {
         "state": "null"

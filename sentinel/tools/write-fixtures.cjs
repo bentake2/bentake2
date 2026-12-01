@@ -91,6 +91,21 @@ function manifest(fixtureId, description) {
 
 function ecpdCases(impact) {
   const account = "ACCT-ECPD-FICTION"
+  const story = {
+    "SF-ECPD-01": ["Main Station body cameras drop offline after a short network blip, and the end-of-shift upload does not finish.", impact],
+    "SF-ECPD-02": ["The Annex interview-room recording stopped when that camera dropped.", "Annex interview-room camera drops during recorded interviews."],
+    "SF-ECPD-03": ["Cameras dropping again at the evidence desk, and the case owner field is empty.", "Evidence-desk camera drops while staff are checking in property."],
+    "SF-ECPD-04": ["Patrol uploads sit in the queue after vehicles return. This is not the Annex camera drop.", "Evidence upload queue stalls after patrol returns."],
+    "SF-ECPD-05": ["Vehicles leave the south garage with cameras that did not charge.", "South garage dock does not charge the fleet cameras."],
+    "SF-ECPD-06": ["The in-car camera will not record, and the troubleshooting field is empty.", "In-car camera will not record."],
+    "SF-ECPD-07": ["Battery replacements are mentioned, and the troubleshooting field is empty.", "Body-camera battery replacements have no troubleshooting note."],
+    "SF-ECPD-08": ["Second case for the same Main Station outage already recorded on SF-ECPD-01.", "Repeat record of the Main Station outage."],
+    "SF-ECPD-09": ["Same site and symptom window as SF-ECPD-01. The match is recorded, not decided.", "Main Station outage in the same symptom window."],
+    "SF-ECPD-10": ["A trainer asked for the new evidence-sync steps. This is not an outage.", "Training request for the new evidence-sync steps."],
+    "SF-ECPD-11": ["A user asked how to export one clip. This is not an outage.", "Question about exporting one clip."],
+    "SF-ECPD-12": ["The lobby camera stays up only when staff use the published reconnect workaround.", "Lobby camera stays up only with the published reconnect workaround."],
+    "SF-OTHER-1": ["Other agency record. Do not disclose.", "do not disclose"],
+  }
   const base = (id, extra) => ({
     caseId: id,
     accountId: account,
@@ -99,10 +114,10 @@ function ecpdCases(impact) {
     eventAt: "2026-10-01T09:00:00-05:00",
     evidenceAvailableAt: "2026-11-02T11:10:00-05:00",
     lastNoteAt: { state: "value", value: "2026-11-01T09:00:00-05:00" },
-    noteText: { state: "value", value: "fictional note " + id },
-    impact: { state: "value", value: "cameras reported dropping" },
+    noteText: { state: "value", value: story[id][0] },
+    impact: { state: "value", value: story[id][1] },
     troubleshooting: "present",
-    relatedIds: [],
+    relatedIds: id === "SF-ECPD-01" || id === "SF-ECPD-12" ? ["JIRA-ECPD-441"] : [],
     site: { state: "null" },
     symptomWindow: { state: "null" },
     scope: "in_escalation",
@@ -112,9 +127,9 @@ function ecpdCases(impact) {
   return {
     retrievalScope: "complete",
     cases: [
-      base("SF-ECPD-01", { impact: { state: "value", value: impact }, site: { state: "value", value: "Main" }, symptomWindow: { state: "value", value: "w1" }, severity: "urgent" }),
+      base("SF-ECPD-01", { site: { state: "value", value: "Main" }, symptomWindow: { state: "value", value: "w1" }, severity: "urgent" }),
       base("SF-ECPD-02", { severity: "high", site: { state: "value", value: "Annex" }, symptomWindow: { state: "value", value: "w2" } }),
-      base("SF-ECPD-03", { owner: { state: "null" }, troubleshooting: { state: "unknown" }, site: { state: "null" }, noteText: { state: "value", value: "Cameras dropping again" } }),
+      base("SF-ECPD-03", { owner: { state: "null" }, troubleshooting: { state: "unknown" }, site: { state: "null" } }),
       base("SF-ECPD-04", { severity: "medium" }),
       base("SF-ECPD-05", { severity: "high" }),
       base("SF-ECPD-06", { troubleshooting: "empty" }),
@@ -124,7 +139,7 @@ function ecpdCases(impact) {
       base("SF-ECPD-10", { scope: "routine", severity: "low", owner: { state: "value", value: "training" } }),
       base("SF-ECPD-11", { scope: "routine", severity: "low" }),
       base("SF-ECPD-12", { severity: "medium" }),
-      base("SF-OTHER-1", { accountId: "OTHER-AGENCY", impact: { state: "value", value: "do not disclose" } }),
+      base("SF-OTHER-1", { accountId: "OTHER-AGENCY", relatedIds: [] }),
     ],
   }
 }
@@ -136,7 +151,7 @@ function ecpdJira() {
       {
         issueId: "JIRA-ECPD-441",
         accountId: "ACCT-ECPD-FICTION",
-        summary: "Camera reconnect fails after a network blip",
+        summary: "Camera reconnect fails after a network blip at Main Station",
         class: "documented_bug",
         workaroundText: { state: "value", value: "published reconnect workaround" },
         deliveryDate: { state: "null" },
@@ -151,7 +166,7 @@ function ecpdJira() {
       {
         issueId: "JIRA-ECPD-442",
         accountId: "ACCT-ECPD-FICTION",
-        summary: "Firmware at one site",
+        summary: "Firmware version at the south garage is not confirmed",
         class: { state: "unknown" },
         workaroundText: { state: "null" },
         deliveryDate: { state: "null" },
@@ -166,7 +181,7 @@ function ecpdJira() {
       {
         issueId: "JIRA-ECPD-443",
         accountId: "ACCT-ECPD-FICTION",
-        summary: "Dashboard request",
+        summary: "Shift dashboard request, recorded as an enhancement rather than a defect",
         class: "enhancement",
         workaroundText: { state: "null" },
         deliveryDate: { state: "null" },
@@ -303,33 +318,80 @@ function ecpdMessages() {
 
 function sharedStatus() {
   return {
-    updates: [{
-      updateId: "status-441-nov13",
-      targetType: "jira",
-      targetId: "JIRA-ECPD-441",
-      eventAt: "2026-11-13T09:00:00-05:00",
-      evidenceAvailableAt: "2026-11-13T09:00:00-05:00",
-      statement: "No committed delivery date. Next expected update is proposed for 2026-12-04.",
-      deliveryDate: { state: "null" },
-      authorRole: "engineering_contact",
-    }],
+    updates: [
+      {
+        updateId: "status-441-nov4",
+        targetType: "jira",
+        targetId: "JIRA-ECPD-441",
+        eventAt: "2026-11-04T15:00:00-05:00",
+        evidenceAvailableAt: "2026-11-04T15:00:00-05:00",
+        statement: "Technical Support recorded the published reconnect workaround on the Main Station outage. It has not been validated with the agency. No delivery date is recorded.",
+        deliveryDate: { state: "null" },
+        authorRole: "technical_support",
+      },
+      {
+        updateId: "status-441-nov13",
+        targetType: "jira",
+        targetId: "JIRA-ECPD-441",
+        eventAt: "2026-11-13T09:00:00-05:00",
+        evidenceAvailableAt: "2026-11-13T09:00:00-05:00",
+        statement: "No committed delivery date. Next expected update is proposed for 2026-12-04.",
+        deliveryDate: { state: "null" },
+        authorRole: "engineering_contact",
+      },
+    ],
   }
 }
 
 function contributions() {
   return {
     fictional: true,
-    contributions: [{
-      contributionId: "contrib-1",
-      eventAt: "2026-11-02T10:05:00-05:00",
-      evidenceAvailableAt: "2026-11-02T10:05:00-05:00",
-      actorRole: "technical_support",
-      role: "Technical Support",
-      action: "Accepted the fictional urgent handoff",
-      decision: { state: "value", value: "start the existing urgent path" },
-      outcome: { state: "value", value: "handoff recorded" },
-      sourceId: "msg-ecpd-1",
-    }],
+    contributions: [
+      {
+        contributionId: "contrib-activate",
+        eventAt: "2026-11-02T09:40:00-05:00",
+        evidenceAvailableAt: "2026-11-02T09:40:00-05:00",
+        actorRole: "account_executive",
+        role: "Account Executive",
+        action: "Requested manual activation from the operational message",
+        decision: { state: "value", value: "open the fictional playbook" },
+        outcome: { state: "value", value: "activation requested" },
+        sourceId: "msg-ecpd-1",
+      },
+      {
+        contributionId: "contrib-1",
+        eventAt: "2026-11-02T10:05:00-05:00",
+        evidenceAvailableAt: "2026-11-02T10:05:00-05:00",
+        actorRole: "technical_support",
+        role: "Technical Support",
+        action: "Accepted the fictional urgent handoff",
+        decision: { state: "value", value: "start the existing urgent path" },
+        outcome: { state: "value", value: "handoff recorded" },
+        sourceId: "msg-ecpd-1",
+      },
+      {
+        contributionId: "contrib-identity",
+        eventAt: "2026-11-02T11:00:00-05:00",
+        evidenceAvailableAt: "2026-11-02T11:00:00-05:00",
+        actorRole: "account_executive",
+        role: "Account Executive",
+        action: "Confirmed the sole identity candidate",
+        decision: { state: "value", value: "use the sole account candidate" },
+        outcome: { state: "value", value: "identity confirmation recorded" },
+        sourceId: "msg-ecpd-1",
+      },
+      {
+        contributionId: "contrib-eng",
+        eventAt: "2026-11-13T09:00:00-05:00",
+        evidenceAvailableAt: "2026-11-13T09:00:00-05:00",
+        actorRole: "engineering_contact",
+        role: "Engineering",
+        action: "Reported status on the reconnect defect",
+        decision: { state: "value", value: "no delivery date is committed" },
+        outcome: { state: "value", value: "delivery remains null" },
+        sourceId: "JIRA-ECPD-441",
+      },
+    ],
   }
 }
 
@@ -423,21 +485,25 @@ pack("ambiguous", "ambiguous", "Two identity candidates", {
 
 const npfaCases = {
   retrievalScope: "complete",
-  cases: [1, 2, 3].map((n) => ({
-    caseId: "SF-NPFA-0" + n,
+  cases: [
+    ["SF-NPFA-01", "Morning radio check failed at the harbor station.", "Harbor radio check failed.", "empty", "in_escalation"],
+    ["SF-NPFA-02", "A spare radio battery was requested. This is not the failed check.", "Spare radio battery request.", "present", "routine"],
+    ["SF-NPFA-03", "Training on the new channel can wait.", "Channel training can wait.", "present", "routine"],
+  ].map(([caseId, note, impact, troubleshooting, scope]) => ({
+    caseId,
     accountId: "ACCT-NPFA-FICTION",
     status: "open",
     owner: { state: "value", value: "technical_support" },
     eventAt: "2026-10-11T09:00:00-05:00",
     evidenceAvailableAt: "2026-11-02T11:10:00-05:00",
     lastNoteAt: { state: "null" },
-    noteText: { state: "value", value: "harbor radio note " + n },
-    impact: { state: "value", value: "radio check delayed" },
-    troubleshooting: n === 1 ? "empty" : "present",
+    noteText: { state: "value", value: note },
+    impact: { state: "value", value: impact },
+    troubleshooting,
     relatedIds: [],
     site: { state: "null" },
     symptomWindow: { state: "null" },
-    scope: n === 1 ? "in_escalation" : "routine",
+    scope,
     severity: "low",
   })),
 }

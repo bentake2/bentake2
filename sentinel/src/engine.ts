@@ -23,7 +23,8 @@ import {
   type TagRow,
   type WindowRow,
 } from "./model"
-import { actionBlock, bullet, conditionBlock, envText, lines } from "./render"
+import { actionLines, assessmentBody, closureBody, indexDocument, ledgerBody, ownershipBody, progressBody, readinessBody, standingBody } from "./narrative"
+import { bullet, conditionBlock, envText, lines } from "./render"
 import { tripwire } from "./text"
 import {
   assertOnly,
@@ -468,23 +469,33 @@ function finish(
     "Qualification did not gate this handoff.",
     "Salesforce cases were not read for this handoff.",
   ])
-  const assessmentCases = cases.filter((row) => asOf(clock.initialAssessmentAsOf, row.evidenceAvailableAt))
-  const assessmentIssues = issues.filter((row) => asOf(clock.initialAssessmentAsOf, row.evidenceAvailableAt))
-  const assessmentStatus = statuses.filter((row) => asOf(clock.initialAssessmentAsOf, row.evidenceAvailableAt))
-  files["assessment.md"] = lines("Initial assessment", [
+  const facts = {
     banner,
-    "",
-    "Cutoff " + clock.initialAssessmentAsOf + ". Activation " + clock.activatedAt + " is a different clock.",
-    "",
-    ...bullet([
-      "Account " + (accountId || "not confirmed"),
-      "Cause: unknown unless a record states it.",
-      "Impact: " + assessmentCases.map((row) => row.caseId + " " + envText(row.impact)).join("; "),
-      "Decider: unresolved (O-001).",
-    ]),
-    "",
-    "## Conditions",
-    "",
+    conversation,
+    clock,
+    windows,
+    identity,
+    cases,
+    issues,
+    tags,
+    duplicates,
+    statuses,
+    contributions,
+    history,
+    actions,
+    owners,
+    conditions,
+    recommendation,
+    applied,
+    formal,
+    closed,
+    standing,
+    accountId,
+    qualificationId,
+  }
+  const assessmentCases = cases.filter((row) => asOf(clock.initialAssessmentAsOf, row.evidenceAvailableAt))
+  files["assessment.md"] = lines("Initial assessment", [
+    ...assessmentBody(facts),
     ...conditionBlock(conditions),
     "",
     "Recommendation: " + recommendation,
@@ -493,8 +504,8 @@ function finish(
     "",
     ...bullet(conversation.messages.filter((row) => asOf(clock.initialAssessmentAsOf, row.evidenceAvailableAt)).map((row) => row.messageId + " quoted " + envText(row.text))),
     ...bullet(assessmentCases.map((row) => row.caseId + " impact " + envText(row.impact) + " note " + envText(row.noteText))),
-    ...bullet(assessmentIssues.map((row) => row.issueId + " class " + envText(row.class) + " delivery " + envText(row.deliveryDate) + " resolution " + envText(row.resolutionEvidence))),
-    ...bullet(assessmentStatus.map((row) => row.updateId + " " + envText(row.statement))),
+    ...bullet(issues.filter((row) => asOf(clock.initialAssessmentAsOf, row.evidenceAvailableAt)).map((row) => row.issueId + " class " + envText(row.class) + " delivery " + envText(row.deliveryDate) + " resolution " + envText(row.resolutionEvidence))),
+    ...bullet(statuses.filter((row) => asOf(clock.initialAssessmentAsOf, row.evidenceAvailableAt)).map((row) => row.updateId + " " + envText(row.statement))),
   ])
   files["qualification.md"] = lines("Qualification", [
     banner,
@@ -512,48 +523,28 @@ function finish(
     "",
     "Documentation sufficiency: unresolved (MG-5). No sufficiency flag is emitted.",
     "",
-    ...bullet(cases.map((row) => row.caseId + " owner " + envText(row.owner) + " troubleshooting " + envText(row.troubleshooting) + " scope " + envText(row.scope))),
+    ...bullet(cases.map((row) => row.caseId + " owner " + envText(row.owner) + " impact " + envText(row.impact) + " troubleshooting " + envText(row.troubleshooting) + " scope " + envText(row.scope))),
     "",
     "Duplicate relationships kept: " + (duplicates.map((row) => row.relationshipId + " " + row.leftId + " " + row.rightId).join("; ") || "none"),
   ])
   files["jira.md"] = lines("Jira", [
     banner,
     "",
-    ...bullet(issues.map((row) => row.issueId + " class " + envText(row.class) + " delivery " + envText(row.deliveryDate) + " commitment " + envText(row.deliveryCommitment) + " resolution " + envText(row.resolutionEvidence) + ". A delivery date is not a resolution.")),
+    ...bullet(issues.map((row) => row.issueId + " class " + envText(row.class) + " delivery " + envText(row.deliveryDate) + " commitment " + envText(row.deliveryCommitment) + " resolution " + envText(row.resolutionEvidence) + ". A delivery date is not a resolution. Summary: " + envText(row.summary) + ".")),
     "",
     ...bullet(statuses.filter((row) => row.targetType === "jira").map((row) => row.updateId + " available " + row.evidenceAvailableAt + " " + envText(row.statement) + " delivery " + envText(row.deliveryDate))),
   ])
-  files["ownership.md"] = lines("Ownership proposals", [
-    banner,
-    "",
-    "Technical Support is an explicit proposal. Confirmation is a separate fictional act and does not write the case.",
-    "",
-    ...bullet(owners.map((owner) => owner.role + " proposal " + owner.proposalId + " evidence " + owner.evidenceIds.join(", "))),
-  ])
+  files["ownership.md"] = lines("Ownership proposals", ownershipBody(facts))
   files["actions.md"] = lines("Generated actions", [
     banner,
     "",
     "These actions were derived from source records. The fixture did not supply this plan.",
     "Track is independent of severity. One source may have more than one action.",
     "",
-    ...actionBlock(actions),
+    ...actions.flatMap((action) => actionLines(action, facts, clock.finalReportAsOf)),
   ])
-  files["progress.md"] = lines("Progress draft", [
-    banner,
-    "",
-    "Cutoff " + clock.progressReportAsOf + ". This draft is not posted.",
-    "Sender: unresolved (MG-4). Audience: unresolved (MG-4). Cadence: unresolved (MG-4).",
-    "",
-    ...bullet(statuses.filter((row) => asOf(clock.progressReportAsOf, row.evidenceAvailableAt)).map((row) => row.updateId + " " + envText(row.statement) + " delivery " + envText(row.deliveryDate))),
-  ])
-  files["ledger.md"] = lines("Activity and contribution ledger", [
-    banner,
-    "",
-    "Contributions list role, action, decision, and outcome. They do not order people or infer that an absent role failed to act.",
-    "",
-    ...bullet(contributions.map((row) => row.actorRole + " role " + envText(row.role) + " action " + envText(row.action) + " decision " + envText(row.decision) + " outcome " + envText(row.outcome) + " source " + row.sourceId)),
-    contributions.length === 0 ? "No contribution rows were supplied." : "",
-  ])
+  files["progress.md"] = lines("Progress draft", progressBody(facts))
+  files["ledger.md"] = lines("Activity and contribution ledger", ledgerBody(facts))
   files["audit.md"] = lines("Audit events", [
     banner,
     "",
@@ -565,92 +556,9 @@ function finish(
     "",
     corrections.length === 0 ? "No corrections." : corrections.map((act) => "Template H. Corrects " + envText(act.correctsActId) + ". Original kept. Access policy unresolved (O-005).").join("\n"),
   ])
-  const readinessReviews = applied.filter((act) => ["technical_disposition_review", "satisfaction_review", "stakeholder_agreement"].indexOf(act.action) !== -1 && asOf(clock.closureAssessmentAsOf, act.at))
-  files["closure-readiness.md"] = lines("Closure readiness", [
-    banner,
-    "",
-    "Cutoff " + clock.closureAssessmentAsOf + ". Later closure reviews are not included.",
-    "Production closure authority: unresolved (O-001).",
-    "Ready: no. Reviews visible at this cutoff: " + (readinessReviews.map((act) => act.action).join(", ") || "none") + ".",
-    "This file is not the final closure report.",
-  ])
-  const finalReviews = applied.filter((act) => ["technical_disposition_review", "satisfaction_review", "stakeholder_agreement"].indexOf(act.action) !== -1 && asOf(clock.finalReportAsOf, act.at))
-  if (formal) files["closure-report.md"] = lines(closed ? "Final escalation report" : "Draft final escalation report", [
-    banner,
-    "",
-    closed
-      ? "Cutoff " + clock.finalReportAsOf + ". Production closure: unresolved. Simulated closure: recorded as fiction. This is not a completed production closure. Archive reference: unresolved (SR-014, O-004)."
-      : "DRAFT. Closure is not complete. This file does not record closure. Cutoff " + clock.finalReportAsOf + ". Archive reference: unresolved (SR-014, O-004).",
-    "",
-    "## 1. Executive summary",
-    "",
-    "Production closure: unresolved. Simulated closure: " + (closed ? "recorded as fiction" : "not recorded") + ".",
-    "",
-    "## 2. Agency and impact",
-    "",
-    "Account " + (accountId || "unconfirmed") + ". Impact remains cited or unknown.",
-    "",
-    "## 3. Initial and final conditions",
-    "",
-    "Initial cutoff " + clock.initialAssessmentAsOf + ". Final cutoff " + clock.finalReportAsOf + ".",
-    "",
-    "## 4. Stakeholders",
-    "",
-    ...bullet(owners.map((owner) => owner.role)),
-    "",
-    "## 5. Technical findings",
-    "",
-    "A confirmed delivery date is not a confirmed resolution.",
-    "",
-    "## 6. Salesforce dispositions",
-    "",
-    "The playbook wrote no source record. Null owners stay null.",
-    "",
-    "## 7. Jira and dependencies",
-    "",
-    ...bullet(statuses.filter((row) => asOf(clock.finalReportAsOf, row.evidenceAvailableAt)).map((row) => row.updateId + " " + envText(row.statement))),
-    "",
-    "## 8. Timeline",
-    "",
-    "Activation, assessment cutoff, formal approval, readiness, and final report are separate.",
-    "",
-    "## 9. Contributions",
-    "",
-    "See ledger. No rank and no inference that an absent role failed to act.",
-    "",
-    "## 10. Remaining commitments",
-    "",
-    ...bullet(actions.map((action) => action.actionId + " track " + action.track)),
-    "",
-    "## 11. Closure reviews",
-    "",
-    finalReviews.length === 0 ? "No reviews at or before the final cutoff." : finalReviews.map((act) => act.action + " at " + act.at).join(", "),
-    "",
-    "## 12. Standing",
-    "",
-    "Not included in this cutoff. A later determination, if any, is only in standing.md under standingAsOf.",
-    "",
-    "## 13. History",
-    "",
-    "See history.md. The source-evidence count is separate from the simulated count.",
-    "",
-    "## 14. Sources and conflicts",
-    "",
-    "Conflicts are kept. Unknown stays unknown.",
-    "",
-    "## 15. Reviewers and archive",
-    "",
-    "Archive reference: unresolved (SR-014).",
-  ])
-  files["standing.md"] = lines("Standing", [
-    banner,
-    "",
-    clock.standingAsOf
-      ? "Cutoff " + clock.standingAsOf + ". Simulated determination: " + (standing ? "fictional simulation" : "not recorded") + "."
-      : "standingAsOf is absent. No standing output is authorized.",
-    "Production standing: unresolved (MG-8). Score: none.",
-    "Closing an escalation does not set production standing.",
-  ])
+  files["closure-readiness.md"] = lines("Closure readiness", readinessBody(facts))
+  if (formal) files["closure-report.md"] = lines(closed ? "Final escalation report" : "Draft final escalation report", closureBody(facts))
+  files["standing.md"] = lines("Standing", standingBody(facts))
   const window = windows[0]
   const inWindow = (row: HistoryRow) => {
     const stamp = row.formalApprovalAt.state === "value" ? row.formalApprovalAt.value : row.eventAt
@@ -714,21 +622,7 @@ function finish(
     if (!allow.has(name)) delete files[name]
   }
   const reportNames = Object.keys(files).sort()
-  const index = [
-    "# Run index",
-    "",
-    banner,
-    "",
-    "Run id: " + runId + ". This is not an escalation id (MG-14).",
-    "Stopping point: " + stopping,
-    "Unresolved decisions: " + UNRESOLVED_DECISIONS.join(", "),
-    "Measurement methods and organizational targets remain unresolved (MG-12).",
-    "",
-    "## Reports",
-    "",
-    ...reportNames.map((name) => "- " + name),
-    "",
-  ].join("\n")
+  const index = indexDocument(facts, runId, stopping, UNRESOLVED_DECISIONS.slice(), reportNames)
   for (const name of reportNames) fs.writeFileSync(path.join(outDir, name), files[name])
   fs.writeFileSync(path.join(outDir, "index.md"), index)
   fs.writeFileSync(path.join(outDir, "state.json"), canonicalize({
