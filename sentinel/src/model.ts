@@ -140,6 +140,7 @@ export interface StatusRow {
   statement: string
   deliveryDate: Envelope
   authorRole: string
+  disposition?: string
 }
 
 export interface ContributionRow {
@@ -175,6 +176,7 @@ export interface Act {
   correctsActId: Envelope
   targetId: Envelope
   targetType: string
+  satisfactionOutcome?: string
 }
 
 export interface Clock {

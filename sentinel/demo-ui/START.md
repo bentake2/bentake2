@@ -64,6 +64,14 @@ http://127.0.0.1:4710/
 
 Choose a scenario, then click **Run Sentinel Playbook**. The button runs the fictional fixture. It does not create a live approval.
 
+The three restoration scenarios are:
+
+- Example County — fully supported operational restoration
+- Example County — partial operational restoration
+- Example County — unsuccessful operational restoration
+
+The page labels the result in ordinary language. Raw engine values stay under Technical details.
+
 ## 6. Stop the server
 
 In the PowerShell window where `npm run demo` is running, press `Ctrl+C`.

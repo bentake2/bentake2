@@ -1,0 +1,139 @@
+{
+  "tags": [
+    {
+      "tagId": "tag-dissatisfaction",
+      "targetType": "message",
+      "targetId": "msg-ecpd-1",
+      "tag": "dissatisfaction",
+      "appliedBy": "source",
+      "eventAt": "2026-11-02T08:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00"
+    },
+    {
+      "tagId": "tag-renewal",
+      "targetType": "message",
+      "targetId": "msg-ecpd-1",
+      "tag": "renewal_window",
+      "appliedBy": "source",
+      "eventAt": "2026-11-02T08:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00"
+    },
+    {
+      "tagId": "tag-theme",
+      "targetType": "case",
+      "targetId": "SF-ECPD-01",
+      "tag": "recurring_theme",
+      "appliedBy": "source",
+      "eventAt": "2026-11-02T08:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00"
+    },
+    {
+      "tagId": "tag-workaround-12",
+      "targetType": "case",
+      "targetId": "SF-ECPD-12",
+      "tag": "workaround",
+      "appliedBy": "source",
+      "eventAt": "2026-11-02T08:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00"
+    },
+    {
+      "tagId": "tag-validated-sf-ecpd-01",
+      "targetType": "case",
+      "targetId": "SF-ECPD-01",
+      "tag": "workaround_validated",
+      "appliedBy": "source",
+      "eventAt": "2026-11-22T12:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-22T12:00:00-05:00"
+    },
+    {
+      "tagId": "tag-validated-sf-ecpd-02",
+      "targetType": "case",
+      "targetId": "SF-ECPD-02",
+      "tag": "workaround_validated",
+      "appliedBy": "source",
+      "eventAt": "2026-11-22T12:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-22T12:00:00-05:00"
+    },
+    {
+      "tagId": "tag-validated-sf-ecpd-03",
+      "targetType": "case",
+      "targetId": "SF-ECPD-03",
+      "tag": "workaround_validated",
+      "appliedBy": "source",
+      "eventAt": "2026-11-22T12:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-22T12:00:00-05:00"
+    },
+    {
+      "tagId": "tag-validated-sf-ecpd-04",
+      "targetType": "case",
+      "targetId": "SF-ECPD-04",
+      "tag": "workaround_validated",
+      "appliedBy": "source",
+      "eventAt": "2026-11-22T12:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-22T12:00:00-05:00"
+    },
+    {
+      "tagId": "tag-validated-sf-ecpd-05",
+      "targetType": "case",
+      "targetId": "SF-ECPD-05",
+      "tag": "workaround_validated",
+      "appliedBy": "source",
+      "eventAt": "2026-11-22T12:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-22T12:00:00-05:00"
+    },
+    {
+      "tagId": "tag-validated-sf-ecpd-06",
+      "targetType": "case",
+      "targetId": "SF-ECPD-06",
+      "tag": "workaround_validated",
+      "appliedBy": "source",
+      "eventAt": "2026-11-22T12:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-22T12:00:00-05:00"
+    },
+    {
+      "tagId": "tag-validated-sf-ecpd-07",
+      "targetType": "case",
+      "targetId": "SF-ECPD-07",
+      "tag": "workaround_validated",
+      "appliedBy": "source",
+      "eventAt": "2026-11-22T12:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-22T12:00:00-05:00"
+    },
+    {
+      "tagId": "tag-validated-sf-ecpd-08",
+      "targetType": "case",
+      "targetId": "SF-ECPD-08",
+      "tag": "workaround_validated",
+      "appliedBy": "source",
+      "eventAt": "2026-11-22T12:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-22T12:00:00-05:00"
+    },
+    {
+      "tagId": "tag-validated-sf-ecpd-09",
+      "targetType": "case",
+      "targetId": "SF-ECPD-09",
+      "tag": "workaround_validated",
+      "appliedBy": "source",
+      "eventAt": "2026-11-22T12:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-22T12:00:00-05:00"
+    },
+    {
+      "tagId": "tag-validated-sf-ecpd-12",
+      "targetType": "case",
+      "targetId": "SF-ECPD-12",
+      "tag": "workaround_validated",
+      "appliedBy": "source",
+      "eventAt": "2026-11-22T12:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-22T12:00:00-05:00"
+    },
+    {
+      "tagId": "tag-validated-441",
+      "targetType": "jira",
+      "targetId": "JIRA-ECPD-441",
+      "tag": "workaround_validated",
+      "appliedBy": "source",
+      "eventAt": "2026-11-22T12:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-22T12:00:00-05:00"
+    }
+  ]
+}

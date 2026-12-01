@@ -76,6 +76,7 @@ test("UI scenarios are the seven fictional demonstrations", async () => {
   assert.equal(response.status, 200)
   const body = JSON.parse(response.body)
   assert.deepEqual(body.scenarios.map((item) => item.id), [
+    "ecpd-full",
     "ecpd-restored",
     "ecpd",
     "ecpd-no-acts",
@@ -170,7 +171,9 @@ test("UI restored and unrestored runs match the CLI and differ", async () => {
   assert.equal(restored.outDir, undefined)
   const restoredSummary = view.summarize(restored)
   const unrestoredSummary = view.summarize(unrestored)
-  assert.equal(restoredSummary.standingDecision, "supported")
+  assert.equal(restored.stoppingPoint, "closure_blocked_simulated")
+  assert.equal(unrestored.stoppingPoint, "closure_blocked_simulated")
+  assert.equal(restoredSummary.standingDecision, "not supported")
   assert.equal(unrestoredSummary.standingDecision, "not supported")
   assert.match(restoredSummary.openDefect, /resolution none/)
   assert.match(unrestoredSummary.standingLine, /Ordinary support is not sustainable/)

@@ -576,5 +576,117 @@ pack("npfa", "npfa", "Fictional North Pier Fire Authority", {
   ] },
 })
 
+const fullCaseIds = ["SF-ECPD-01", "SF-ECPD-02", "SF-ECPD-03", "SF-ECPD-04", "SF-ECPD-05", "SF-ECPD-06", "SF-ECPD-07", "SF-ECPD-08", "SF-ECPD-09", "SF-ECPD-12"]
+const fullStatements = {
+  "SF-ECPD-01": "Main Station uploads completed on the published reconnect workaround during the observed shift. The defect record stays open.",
+  "SF-ECPD-02": "The Annex interview recording completed after staff used the same reconnect workaround. No separate defect was opened.",
+  "SF-ECPD-03": "Evidence-desk check-in completed on the workaround. Technical Support is carrying the empty owner field. The source troubleshooting text is still unknown.",
+  "SF-ECPD-04": "The patrol upload queue cleared after vehicles used the documented reconnect steps.",
+  "SF-ECPD-05": "South garage cameras held a charge through the shift after the dock workaround.",
+  "SF-ECPD-06": "The in-car camera recorded a test clip on the workaround. The empty troubleshooting field was described in this shift note and was not rewritten in the source case.",
+  "SF-ECPD-07": "Battery replacements were logged and the cameras stayed up on the workaround. The source troubleshooting field is still empty.",
+  "SF-ECPD-08": "The repeat Main Station record showed the same restored uploads. No new failure was observed.",
+  "SF-ECPD-09": "The same symptom window stayed up on the workaround. The duplicate relationship was not closed in the source.",
+  "SF-ECPD-12": "The lobby camera stayed up on the published reconnect workaround for the observed shift.",
+}
+const fullTags = {
+  tags: ecpdTags().tags
+    .filter((row) => row.tag !== "workaround_not_validated")
+    .concat(fullCaseIds.map((id) => tag(
+      "tag-validated-" + id.toLowerCase(),
+      "case",
+      id,
+      "workaround_validated",
+      "2026-11-22T12:00:00-05:00",
+      "2026-11-22T12:00:00-05:00",
+    ))).concat([tag(
+      "tag-validated-441",
+      "jira",
+      "JIRA-ECPD-441",
+      "workaround_validated",
+      "2026-11-22T12:00:00-05:00",
+      "2026-11-22T12:00:00-05:00",
+    )]),
+}
+const fullJira = ecpdJira()
+fullJira.issues = fullJira.issues.map((issue) => issue.issueId === "JIRA-ECPD-442" ? {
+  ...issue,
+  summary: "Firmware version at the south garage was checked and is not a defect",
+  class: "explicitly_not_a_defect",
+  resolutionEvidence: "none",
+  deliveryCommitment: { state: "unknown" },
+} : issue)
+function fullStatus(id, targetType, targetId, statement, disposition, minute) {
+  return {
+    updateId: id,
+    targetType,
+    targetId,
+    eventAt: "2026-11-23T14:" + minute + ":00-05:00",
+    evidenceAvailableAt: "2026-11-23T14:" + minute + ":00-05:00",
+    statement,
+    deliveryDate: { state: "null" },
+    authorRole: "technical_support",
+    disposition,
+  }
+}
+const fullUpdates = sharedStatus().updates.concat(fullCaseIds.map((id, index) => fullStatus(
+  "status-full-" + id.toLowerCase(),
+  "case",
+  id,
+  fullStatements[id],
+  "mitigation",
+  String(index + 10).padStart(2, "0"),
+))).concat([
+  fullStatus(
+    "status-full-441",
+    "jira",
+    "JIRA-ECPD-441",
+    "The published reconnect workaround held at the observed sites. JIRA-ECPD-441 remains an open documented defect. Resolution evidence is none. No delivery date is committed.",
+    "mitigation",
+    "30",
+  ),
+  fullStatus(
+    "status-full-residual",
+    "jira",
+    "JIRA-ECPD-441",
+    "Technical Support can carry the residual open defect on ordinary support because the observed sites stayed up on the workaround. This note is not Engineering acceptance and it does not cite a fix or a delivery commitment.",
+    "ordinary_support_residual",
+    "31",
+  ),
+  {
+    updateId: "status-full-442",
+    targetType: "jira",
+    targetId: "JIRA-ECPD-442",
+    eventAt: "2026-11-23T14:32:00-05:00",
+    evidenceAvailableAt: "2026-11-23T14:32:00-05:00",
+    statement: "The south garage firmware was checked against the station record. It is explicitly not a defect. No fix and no delivery commitment are required.",
+    deliveryDate: { state: "null" },
+    authorRole: "technical_support",
+    disposition: "unspecified",
+  },
+  {
+    updateId: "status-full-satisfaction",
+    targetType: "case",
+    targetId: "SF-ECPD-01",
+    eventAt: "2026-11-23T15:00:00-05:00",
+    evidenceAvailableAt: "2026-11-23T15:00:00-05:00",
+    statement: "The agency accepts continued ordinary support while the reconnect defect remains open. This is conditional acceptance, not a statement that the customer is fully satisfied.",
+    deliveryDate: { state: "null" },
+    authorRole: "csm",
+    disposition: "satisfaction_conditional",
+  },
+])
+const fullActs = ecpdActs(true)
+const satisfaction = fullActs.acts.find((item) => item.action === "satisfaction_review")
+satisfaction.satisfactionOutcome = "conditional_acceptance"
+pack("ecpd-full", "ecpd-full", "Example County with per-concern mitigation evidence; the defect stays open", {
+  ...ecpdCommon,
+  jira: fullJira,
+  tags: fullTags,
+  status: { updates: fullUpdates },
+  contributions: restoredContributions,
+  acts: fullActs,
+})
+
 console.log("fixtures written")
 console.log("ecpd actions", ecpdActs(true).acts.filter((item) => item.action === "ownership_acceptance").map((item) => item.targetId.value))

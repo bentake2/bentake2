@@ -2,6 +2,7 @@ import { createHash } from "crypto"
 import * as fs from "fs"
 import * as path from "path"
 import { evaluateConditions, generateActions, generateOwners, recommendationLine, valueText } from "./classify"
+import { concernsAt, decideClosure, finalAssessment, partitionActions, responsibilitiesAt, type ClosureResult } from "./concerns"
 import { assertNodeVersion, installOfflineGuard } from "./guard"
 import { canonicalize, proposalId } from "./ids"
 import {
@@ -64,6 +65,9 @@ const ALLOWED: Record<string, string[]> = {
   lead_acceptance: ["account_executive", "csm", "pm", "initiating_stakeholder"],
   support_acceptance: ["technical_support"],
   ownership_acceptance: ["technical_support", "csm", "account_executive", "pm", "initiating_stakeholder"],
+  engineering_acceptance: ["engineering_contact"],
+  transfer_acceptance: ["technical_support", "csm", "account_executive", "pm", "initiating_stakeholder", "engineering_contact"],
+  closure_exception: ["fictional_manager"],
   ownership_exception: ["fictional_manager"],
   date_confirmation: ["technical_support", "engineering_contact", "fictional_manager"],
   technical_disposition_review: ["technical_support"],
@@ -243,12 +247,16 @@ function execute(options: RunOptions, opened: string[]): RunResult {
   let formal = false
   let closed = false
   let standing = false
+  let exceptionAct: Act | undefined
+  let closureAct: Act | undefined
+  let closureResult: ClosureResult | undefined
+  const refused: Act[] = []
   const acceptedTargets = new Set<string>()
   const reviews = new Set<string>()
   const requiresFormal = new Set([
     "lead_acceptance", "support_acceptance", "date_confirmation",
     "technical_disposition_review", "satisfaction_review", "stakeholder_agreement",
-    "closure", "standing_determination", "recurrence_disposition",
+    "closure", "closure_exception", "engineering_acceptance", "transfer_acceptance", "standing_determination", "recurrence_disposition",
   ])
   for (const act of rest) {
     checkAct(act, known, clock, applied, superseded, semantic, evidenceAt)
@@ -275,33 +283,56 @@ function execute(options: RunOptions, opened: string[]): RunResult {
     } else if (act.action === "technical_disposition_review" || act.action === "satisfaction_review" || act.action === "stakeholder_agreement") {
       if (time(act.at) <= time(clock.closureAssessmentAsOf)) throw new FixtureError("review is not after the readiness cutoff")
       reviews.add(act.action)
+    } else if (act.action === "engineering_acceptance" || act.action === "transfer_acceptance") {
+      if (act.targetId.state !== "value") throw new FixtureError(act.action + " is missing a target")
+    } else if (act.action === "closure_exception") {
+      if (act.evidenceIds.length === 0) throw new FixtureError("closure exception names no concern")
+      exceptionAct = act
     } else if (act.action === "recurrence_disposition") {
       if (act.evidenceIds.length < 2) throw new FixtureError("recurrence needs two history records")
     } else if (act.action === "correction") {
       if (act.correctsActId.state !== "value") throw new FixtureError("correction is missing its target act")
     } else if (act.action === "closure") {
-      const openActions = actions.filter((action) => !acceptedTargets.has(action.actionId))
-      const nullCases = loaded.cases.filter((row) => row.owner.state === "null" && row.accountId === loaded.accountId && !acceptedTargets.has(row.caseId))
-      if (reviews.size < 3 || openActions.length > 0 || nullCases.length > 0) {
-        throw new FixtureError("closure prerequisites are not met")
+      closureAct = act
+      closureResult = decideClosure({
+        accountId: loaded.accountId,
+        cases: loaded.cases,
+        issues: loaded.issues,
+        tags: loaded.tags,
+        statuses: loaded.statuses,
+        actions,
+        applied,
+        jiraRead: loaded.jiraRead,
+      }, act, exceptionAct, clock.closureAssessmentAsOf)
+      if (closureResult.decision === "applied") {
+        closed = true
+        stopping = "closed_simulated"
+      } else {
+        refused.push(act)
+        stopping = "closure_blocked_simulated"
+        continue
       }
-      closed = true
-      stopping = "closed_simulated"
     } else if (act.action === "standing_determination") {
-      if (!closed || !clock.standingAsOf || time(act.at) > time(clock.standingAsOf)) {
+      if (!clock.standingAsOf || time(act.at) > time(clock.standingAsOf)) {
         throw new FixtureError("standing act is outside its cutoff")
       }
+      if (!closed) {
+        refused.push(act)
+        continue
+      }
       standing = true
-      stopping = "standing_simulated"
+      stopping = "standing_recorded_simulated"
     }
     applied.push(act)
     if (act.correctsActId.state === "value") superseded.add(act.correctsActId.value)
   }
   if (!formal) stopping = "qualification_drafted"
+  else if (closureResult && closureResult.decision === "blocked") stopping = "closure_blocked_simulated"
   else if (reviews.size === 3 && !closed) stopping = "closure_review_simulated"
+  else if (closed && standing) stopping = "standing_recorded_simulated"
   else if (closed && !standing) stopping = "closed_simulated"
 
-  return finish(options, outputRoot, runIdentity(), opened, stopping, conversation, clock, windows, loaded.cases, loaded.issues, loaded.tags, loaded.duplicates, loaded.statuses, loaded.contributions, loaded.history, loaded.coverage, acts, applied, handoffWritten, urgentMessages, handoffId, identity, true, actions, owners, conditions, recommendation, qualificationId, formal, closed, standing, acceptedTargets, loaded.accountId, loaded.caseRetrieval, loaded.jiraRead)
+  return finish(options, outputRoot, runIdentity(), opened, stopping, conversation, clock, windows, loaded.cases, loaded.issues, loaded.tags, loaded.duplicates, loaded.statuses, loaded.contributions, loaded.history, loaded.coverage, acts, applied, handoffWritten, urgentMessages, handoffId, identity, true, actions, owners, conditions, recommendation, qualificationId, formal, closed, standing, acceptedTargets, loaded.accountId, loaded.caseRetrieval, loaded.jiraRead, refused, closureAct, closureResult)
 }
 
 interface Loaded {
@@ -400,6 +431,24 @@ function fictionalDuplicateOk(row: DuplicateRow, cases: CaseRow[]): boolean {
     left.symptomWindow.state === "value" && right.symptomWindow.state === "value" && left.symptomWindow.value === right.symptomWindow.value
 }
 
+function lifecycleOf(stopping: string, applied: Act[], formal: boolean, decision: string, standing: boolean): Record<string, string> {
+  const activated = applied.some((act) => act.action === "manual_activation")
+  const identified = applied.some((act) => act.action === "identity_confirmation")
+  let qualification = "pending"
+  if (stopping === "blocked_identity") qualification = "pending"
+  else if (formal) qualification = "completed"
+  else if (identified && stopping === "qualification_drafted") qualification = "active"
+  return {
+    activation: activated ? "completed" : "pending",
+    identity: stopping === "blocked_identity" ? "blocked" : identified ? "completed" : "pending",
+    qualification,
+    formal: formal ? "completed" : "pending",
+    closureReadiness: formal ? "active" : "pending",
+    closure: decision === "applied" ? "completed" : decision === "blocked" ? "blocked" : "pending",
+    standing: standing ? "completed" : decision === "blocked" ? "blocked" : "pending",
+  }
+}
+
 function textState(value: string | { state: string }): string {
   return typeof value === "string" ? value : value.state
 }
@@ -440,6 +489,9 @@ function finish(
   accountId = "",
   caseRetrieval = "unknown",
   jiraRead = false,
+  refused: Act[] = [],
+  closureAct: Act | undefined = undefined,
+  closureResult: ClosureResult | undefined = undefined,
 ): RunResult {
   const outDir = prepareOutDir(outputRoot, runId)
   const asOf = (cutoff: string, stamp: string) => time(stamp) <= time(cutoff)
@@ -469,6 +521,23 @@ function finish(
     "Qualification did not gate this handoff.",
     "Salesforce cases were not read for this handoff.",
   ])
+  const evidence = {
+    accountId,
+    cases,
+    issues,
+    tags,
+    statuses,
+    actions,
+    applied,
+    jiraRead,
+  }
+  const decision = closureResult ?? decideClosure(evidence, closureAct, undefined, clock.closureAssessmentAsOf)
+  const assessmentCutoff = closureAct ? closureAct.at : clock.finalReportAsOf
+  const concernRows = concernsAt(evidence, assessmentCutoff)
+  const readinessConcerns = concernsAt(evidence, clock.closureAssessmentAsOf)
+  const duties = responsibilitiesAt(evidence, assessmentCutoff)
+  const assessment = finalAssessment(evidence, assessmentCutoff, decision)
+  const actionGroups = partitionActions(actions, cases)
   const facts = {
     banner,
     conversation,
@@ -492,6 +561,13 @@ function finish(
     standing,
     accountId,
     qualificationId,
+    concerns: concernRows,
+    readinessConcerns,
+    responsibilities: duties,
+    closureDecision: decision,
+    operationalAssessment: assessment,
+    refused,
+    actionGroups,
   }
   const assessmentCases = cases.filter((row) => asOf(clock.initialAssessmentAsOf, row.evidenceAvailableAt))
   files["assessment.md"] = lines("Initial assessment", [
@@ -617,7 +693,7 @@ function finish(
     allow.add("closure-readiness.md")
     allow.add("closure-report.md")
   }
-  if (closed) allow.add("standing.md")
+  if (closed || (closureResult && closureResult.decision === "blocked")) allow.add("standing.md")
   for (const name of Object.keys(files)) {
     if (!allow.has(name)) delete files[name]
   }
@@ -634,6 +710,23 @@ function finish(
     simulatedMinimum: simulatedMin,
     recommendation,
     actionIds: actions.map((action) => action.actionId),
+    concerns: concernRows,
+    responsibilities: duties,
+    closure: {
+      readiness: "not_ready",
+      decision: decision.decision,
+      blockers: decision.blockers,
+      exception: decision.exception,
+    },
+    satisfaction: {
+      reviewRecorded: decision.satisfactionReviewRecorded,
+      outcome: decision.satisfactionOutcome,
+    },
+    operationalAssessment: assessment,
+    lifecycle: lifecycleOf(stopping, applied, formal, decision.decision, standing),
+    routineActionIds: actionGroups.routine,
+    escalationQuickWinIds: actionGroups.quick,
+    coreInvestigationIds: actionGroups.core,
   }))
   return {
     ok: true,
@@ -844,8 +937,14 @@ function parseActs(value: unknown): Act[] {
   assertOnly(value, ["acts"], "acts file")
   const acts = value.acts.map((item) => {
     if (!isObject(item)) throw new FixtureError("act malformed")
-    assertOnly(item, ["actId", "action", "actorRole", "at", "evidenceIds", "fictionalSimulation", "correctsActId", "targetId", "targetType"], "act")
+    const actKeys = ["actId", "action", "actorRole", "at", "evidenceIds", "fictionalSimulation", "correctsActId", "targetId", "targetType"]
+    if (Object.prototype.hasOwnProperty.call(item, "satisfactionOutcome")) actKeys.push("satisfactionOutcome")
+    assertOnly(item, actKeys, "act")
     if (item.fictionalSimulation !== true) throw new FixtureError("act is not a fictional simulation")
+    const outcome = Object.prototype.hasOwnProperty.call(item, "satisfactionOutcome")
+      ? enumValue(item.satisfactionOutcome, ["satisfied", "dissatisfied", "conditional_acceptance", "unknown"], "satisfactionOutcome")
+      : undefined
+    if (outcome && item.action !== "satisfaction_review") throw new FixtureError("satisfaction outcome is only valid on a satisfaction review")
     return {
       actId: assertString(item.actId, "actId"),
       action: assertString(item.action, "action"),
@@ -856,6 +955,7 @@ function parseActs(value: unknown): Act[] {
       correctsActId: envelope(item.correctsActId, "correctsActId"),
       targetId: envelope(item.targetId, "targetId"),
       targetType: assertString(item.targetType, "targetType"),
+      satisfactionOutcome: outcome,
     }
   })
   unique(acts.map((act) => act.actId), "acts")
@@ -994,7 +1094,12 @@ function parseStatuses(value: unknown): StatusRow[] {
   assertOnly(value, ["updates"], "status file")
   const rows = value.updates.map((item) => {
     if (!isObject(item)) throw new FixtureError("status row malformed")
-    assertOnly(item, ["updateId", "targetType", "targetId", "eventAt", "evidenceAvailableAt", "statement", "deliveryDate", "authorRole"], "status")
+    const statusKeys = ["updateId", "targetType", "targetId", "eventAt", "evidenceAvailableAt", "statement", "deliveryDate", "authorRole"]
+    if (Object.prototype.hasOwnProperty.call(item, "disposition")) statusKeys.push("disposition")
+    assertOnly(item, statusKeys, "status")
+    const disposition = Object.prototype.hasOwnProperty.call(item, "disposition")
+      ? enumValue(item.disposition, ["mitigation", "transfer_rationale", "ordinary_support_residual", "satisfaction_conditional", "satisfaction_accepted", "unspecified"], "disposition")
+      : undefined
     return {
       updateId: assertString(item.updateId, "updateId"),
       targetType: enumValue(item.targetType, ["case", "jira", "action"], "status target"),
@@ -1004,6 +1109,7 @@ function parseStatuses(value: unknown): StatusRow[] {
       statement: assertString(item.statement, "statement"),
       deliveryDate: envelope(item.deliveryDate, "status delivery"),
       authorRole: role(item.authorRole, "status role"),
+      disposition,
     }
   })
   unique(rows.map((row) => row.updateId), "statuses")

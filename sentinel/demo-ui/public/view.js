@@ -3,6 +3,42 @@
   if (typeof module === "object" && module.exports) module.exports = api
   root.SentinelView = api
 })(globalThis, function () {
+  const LABELS = {
+    closure_blocked_simulated: "Closure blocked",
+    standing_recorded_simulated: "Standing recorded after an allowed closure",
+    closed_simulated: "Closure recorded in the simulation",
+    closure_review_simulated: "Closure reviews recorded",
+    formal_active_simulated: "Formal escalation active",
+    qualification_drafted: "Qualification drafted",
+    blocked_identity: "Identity blocked",
+    preliminary_coordination: "Preliminary coordination",
+    playbook_activated: "Playbook activated",
+    supported: "Operational restoration supported in the simulation",
+    not_supported: "Operational restoration not supported",
+    unknown: "Operational result unknown",
+    mitigated: "Mitigated, not resolved",
+    resolved: "Resolved in the source",
+    transferred: "Transferred with acceptance",
+    outstanding: "Outstanding",
+    applied: "Closure applied under the fictional rule",
+    blocked: "Blocked",
+    not_attempted: "Not attempted",
+    completed: "Completed",
+    active: "Active",
+    pending: "Pending",
+    confirmed: "Confirmed",
+    proposed: "Proposed",
+    not_proposed: "Not proposed",
+    conditional_acceptance: "Conditional acceptance",
+    satisfied: "Satisfied",
+    dissatisfied: "Dissatisfied",
+  }
+
+  function label(value) {
+    if (value === null || value === undefined || value === "") return "Unavailable"
+    return LABELS[value] || String(value)
+  }
+
   const SECTIONS = [
     { id: "overview", label: "Escalation overview", file: "" },
     { id: "activation", label: "Activation", file: "activation.md" },
@@ -141,6 +177,7 @@
 
   function summarize(payload) {
     const files = payload && payload.files ? payload.files : {}
+    const state = payload && payload.state ? payload.state : {}
     const cases = files["cases.md"] ? parseCases(files["cases.md"]) : null
     const actions = files["actions.md"] ? parseActions(files["actions.md"]) : null
     const assessment = files["assessment.md"] || ""
@@ -156,8 +193,16 @@
       caseCount: cases ? cases.length : null,
       escalationCases: cases ? countScope(cases, "in_escalation") : null,
       routineCases: cases ? countScope(cases, "routine") : null,
-      quickWins: actions ? actions.filter((item) => item.fields.track === "A").length : null,
-      coreInvestigations: actions ? actions.filter((item) => item.fields.track === "B").length : null,
+      quickWins: state.escalationQuickWinIds ? state.escalationQuickWinIds.length : actions ? actions.filter((item) => item.fields.track === "A").length : null,
+      coreInvestigations: state.coreInvestigationIds ? state.coreInvestigationIds.length : actions ? actions.filter((item) => item.fields.track === "B").length : null,
+      routineSupport: state.routineActionIds ? state.routineActionIds.length : null,
+      operationalAssessment: state.operationalAssessment || "",
+      closureDecision: state.closure ? state.closure.decision : "",
+      blockers: state.closure && state.closure.blockers ? state.closure.blockers : [],
+      concerns: state.concerns || [],
+      responsibilities: state.responsibilities || [],
+      lifecycle: state.lifecycle || null,
+      satisfaction: state.satisfaction || null,
       agency: firstMatch(assessment, /Confirmed label: ([^.]+)/) || (assessment.indexOf("not a single confirmed candidate") !== -1 ? "not a single confirmed candidate" : ""),
       activated: activation.indexOf("Activated: fictional simulation") !== -1 ? "fictional simulation" : activation.indexOf("Activated: not activated") !== -1 ? "not activated" : "",
       readiness: firstMatch(readiness, /Ready: ([^\s.]+)/),
@@ -239,6 +284,8 @@
   }
 
   return {
+    LABELS,
+    label,
     SECTIONS,
     parseCases,
     parseJira,

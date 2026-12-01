@@ -199,6 +199,8 @@ button:disabled { opacity: 0.6; cursor: wait; }
 .stack { display: grid; gap: 10px; }
 .evidence-card { background: var(--panel-2); border-radius: 12px; padding: 12px; }
 .evidence-title { margin: 0 0 8px; }
+details.panel summary { cursor: pointer; font-weight: 650; margin-bottom: 8px; }
+.muted { margin-top: 8px; }
 
 .callout {
   border-radius: 12px;

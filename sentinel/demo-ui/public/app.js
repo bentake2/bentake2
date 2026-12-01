@@ -42,7 +42,7 @@
       const mark = el("span")
       if (!section.file) mark.textContent = payload ? "Open" : "Waiting"
       else if (!payload || !payload.files || !payload.files[section.file]) mark.textContent = "Unavailable"
-      else mark.textContent = "In run"
+      else mark.textContent = "Report"
       button.appendChild(mark)
       button.addEventListener("click", function () {
         sectionId = section.id
@@ -55,49 +55,101 @@
 
   function renderOverview(summary) {
     const wrap = el("div")
+    const outcome = el("section", "panel")
+    outcome.appendChild(el("h2", "", "Operational outcome"))
+    const headline = summary.operationalAssessment ? view.label(summary.operationalAssessment) : "Run the playbook to see an outcome."
+    outcome.appendChild(el("p", summary.operationalAssessment === "supported" ? "callout" : "callout caution", headline))
+    if (summary.closureDecision) outcome.appendChild(el("p", "", "Closure decision: " + view.label(summary.closureDecision) + "."))
+    if (summary.satisfaction) {
+      const satisfactionText = summary.satisfaction.outcome === "unknown" ? "Unknown" : view.label(summary.satisfaction.outcome)
+    outcome.appendChild(el("p", "", "Satisfaction review recorded: " + (summary.satisfaction.reviewRecorded ? "yes" : "no") + ". Outcome: " + satisfactionText + ". The review act is not proof of satisfaction."))
+    }
+    if (summary.blockers && summary.blockers.length > 0) {
+      outcome.appendChild(el("h3", "", "Closure blockers"))
+      for (const blocker of summary.blockers) outcome.appendChild(el("p", "", blocker))
+    }
+    wrap.appendChild(outcome)
+
     const stats = el("section", "stats")
-    stats.appendChild(stat("Stopping point", displayValue(summary.stoppingPoint)))
+    stats.appendChild(stat("Lifecycle", view.label(summary.stoppingPoint)))
     stats.appendChild(stat("Recommendation", displayValue(summary.recommendation)))
     stats.appendChild(stat("Escalation cases", displayValue(summary.escalationCases)))
     stats.appendChild(stat("Routine cases", displayValue(summary.routineCases)))
-    stats.appendChild(stat("Generated actions", displayValue(summary.actionCount)))
     stats.appendChild(stat("Quick wins", displayValue(summary.quickWins)))
     stats.appendChild(stat("Core investigations", displayValue(summary.coreInvestigations)))
+    stats.appendChild(stat("Routine support", displayValue(summary.routineSupport)))
     stats.appendChild(stat("Unresolved decisions", summary.unresolved ? String(summary.unresolved.length) : "Unavailable"))
     wrap.appendChild(stats)
 
+    const stages = [
+      ["activation", "Activation"],
+      ["identity", "Identity"],
+      ["qualification", "Qualification"],
+      ["formal", "Formal escalation"],
+      ["closureReadiness", "Closure readiness"],
+      ["closure", "Closure decision"],
+      ["standing", "Standing assessment"],
+    ]
     const steps = el("section", "steps")
-    for (const section of view.SECTIONS) {
-      if (!section.file) continue
-      const present = payload.files && payload.files[section.file]
-      const step = el("article", "card step " + (present ? "ready" : "blocked"))
-      step.appendChild(el("strong", "", section.label))
-      step.appendChild(el("p", "", present ? "Produced by this run" : view.unavailable(summary.stoppingPoint)))
+    for (const pair of stages) {
+      const value = summary.lifecycle ? summary.lifecycle[pair[0]] : ""
+      const step = el("article", "card step " + (value === "completed" ? "ready" : value === "blocked" ? "blocked" : ""))
+      step.appendChild(el("strong", "", pair[1]))
+      step.appendChild(el("p", "", value ? view.label(value) : "Not in this run"))
       steps.appendChild(step)
     }
     wrap.appendChild(steps)
 
-    const panel = el("section", "panel")
-    panel.appendChild(el("h2", "", "What the engine returned"))
-    const chips = el("div", "chips")
-    if (summary.agency) chips.appendChild(chip("Agency: " + summary.agency))
-    if (summary.activated) chips.appendChild(chip("Activation: " + summary.activated))
-    if (summary.readiness) chips.appendChild(chip("Closure ready: " + summary.readiness))
-    if (summary.standingDecision) chips.appendChild(chip("Simulated standing: " + summary.standingDecision))
-    chips.appendChild(chip("Source-evidence minimum: " + displayValue(summary.sourceMinimum)))
-    chips.appendChild(chip("Simulated minimum: " + displayValue(summary.simulatedMinimum)))
-    panel.appendChild(chips)
-    if (summary.standingLine) {
-      const call = el("p", summary.standingDecision === "supported" ? "callout" : "callout caution", summary.standingLine)
-      panel.appendChild(call)
+    if (summary.concerns && summary.concerns.length > 0) {
+      const concerns = el("section", "panel")
+      concerns.appendChild(el("h2", "", "Operational concerns"))
+      const tableRows = summary.concerns.map(function (row) {
+        return [row.id, view.label(row.disposition), row.reason.replace(/_/g, " "), (row.evidenceIds || []).join(", ")]
+      })
+      view.paintTable(concerns, ["Concern", "Disposition", "Reason", "Evidence"], tableRows, document)
+      wrap.appendChild(concerns)
     }
-    if (summary.openDefect) panel.appendChild(el("p", "", "Open defect from the standing report: " + summary.openDefect))
+
+    if (summary.responsibilities && summary.responsibilities.length > 0) {
+      const duties = el("section", "panel")
+      duties.appendChild(el("h2", "", "Stakeholder responsibilities"))
+      view.paintTable(duties, ["Duty", "Status", "Role"], summary.responsibilities.map(function (row) {
+        return [row.duty, view.label(row.status), row.role]
+      }), document)
+      duties.appendChild(el("p", "muted", "Technical Support confirmation does not confirm Engineering investigation or delivery."))
+      wrap.appendChild(duties)
+    }
+
+    const work = el("section", "panel")
+    work.appendChild(el("h2", "", "Work status"))
+    work.appendChild(el("p", "", "No generated action is marked complete. Quick wins, core investigations, and routine support are counted separately."))
+    work.appendChild(el("p", "", "Quick wins " + displayValue(summary.quickWins) + ". Core investigations " + displayValue(summary.coreInvestigations) + ". Routine support " + displayValue(summary.routineSupport) + "."))
+    wrap.appendChild(work)
+
+    const reports = el("section", "panel")
+    reports.appendChild(el("h2", "", "Report availability"))
+    reports.appendChild(el("p", "muted", "A report file is evidence the engine wrote that section. It is not completed work."))
+    const names = view.SECTIONS.filter(function (section) { return section.file }).map(function (section) {
+      const present = payload.files && payload.files[section.file]
+      return section.label + ": " + (present ? "available" : "unavailable")
+    })
+    reports.appendChild(el("p", "", names.join(". ") + "."))
+    wrap.appendChild(reports)
+
     if (summary.unresolved && summary.unresolved.length > 0) {
-      panel.appendChild(el("h3", "", "Unresolved management decisions"))
-      const list = el("p", "", summary.unresolved.join(", "))
-      panel.appendChild(list)
+      const open = el("section", "panel")
+      open.appendChild(el("h2", "", "Unresolved management decisions"))
+      open.appendChild(el("p", "", summary.unresolved.join(", ")))
+      wrap.appendChild(open)
     }
-    wrap.appendChild(panel)
+
+    const details = document.createElement("details")
+    details.className = "panel"
+    const summaryEl = document.createElement("summary")
+    summaryEl.textContent = "Technical details"
+    details.appendChild(summaryEl)
+    details.appendChild(el("p", "", "Stopping point: " + displayValue(summary.stoppingPoint) + ". Operational assessment: " + displayValue(summary.operationalAssessment) + ". Closure decision: " + displayValue(summary.closureDecision) + "."))
+    wrap.appendChild(details)
     return wrap
   }
 

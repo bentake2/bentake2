@@ -1,3 +1,4 @@
+import type { Assessment, ClosureResult, Concern, Responsibility } from "./concerns"
 import type {
   Act,
   ActionProposal,
@@ -41,6 +42,13 @@ export interface ReportFacts {
   standing: boolean
   accountId: string
   qualificationId: string
+  concerns?: Concern[]
+  readinessConcerns?: Concern[]
+  responsibilities?: Responsibility[]
+  closureDecision?: ClosureResult
+  operationalAssessment?: Assessment
+  refused?: Act[]
+  actionGroups?: { routine: string[]; quick: string[]; core: string[] }
 }
 
 const ROLE: Record<string, string> = {
@@ -295,6 +303,11 @@ export function ownershipBody(facts: ReportFacts): string[] {
     "Rows below include a role only when a source record, a generated proposal, or a simulated act names it. A missing role is not treated as inactivity.",
     "The progress cutoff is " + facts.clock.progressReportAsOf + ". Later acts are listed separately and were not known at that cutoff.",
     "",
+    "## Duties",
+    "",
+    (facts.responsibilities || []).map((row) => "- " + row.duty + ": " + row.status.replace(/_/g, " ") + ". Technical Support acceptance does not confirm Engineering investigation, remediation, or delivery.").join("\n"),
+    "Engineering is not assigned automatically.",
+    "",
     ...ordered.map((role) => {
       const proposal = facts.owners.find((owner) => owner.role === role)
       const evidence = proposal ? proposal.evidenceIds.join(", ") : "none on a source proposal"
@@ -376,8 +389,9 @@ export function progressBody(facts: ReportFacts): string[] {
   const cases = byCutoff(facts.cases, cutoff)
   const issues = byCutoff(facts.issues, cutoff)
   const groups = caseGroups(cases)
-  const quick = facts.actions.filter((action) => action.track === "A" || action.complexity === "quick")
-  const core = facts.actions.filter((action) => action.track === "B" || action.complexity === "core")
+  const quick = facts.actions.filter((action) => facts.actionGroups ? facts.actionGroups.quick.indexOf(action.actionId) !== -1 : action.track === "A")
+  const core = facts.actions.filter((action) => facts.actionGroups ? facts.actionGroups.core.indexOf(action.actionId) !== -1 : action.track === "B")
+  const routine = facts.actions.filter((action) => facts.actionGroups ? facts.actionGroups.routine.indexOf(action.actionId) !== -1 : action.track === "ordinary_support")
   const operational = facts.conversation.messages.filter((row) => row.operationalUrgency === "operational")
   return [
     facts.banner,
@@ -408,11 +422,16 @@ export function progressBody(facts: ReportFacts): string[] {
     "",
     "## Outstanding quick wins",
     "",
-    quick.length === 0 ? "No quick-win action was generated." : quick.map((action) => actionTitle(action, facts)).join("; ") + ".",
+    quick.length === 0 ? "No escalation quick-win action was generated." : quick.map((action) => actionTitle(action, facts)).join("; ") + ".",
     "",
     "## Core investigations",
     "",
     core.length === 0 ? "No core investigation was generated." : core.map((action) => actionTitle(action, facts)).join("; ") + ".",
+    "",
+    "## Routine support",
+    "",
+    "Routine support is separate from escalation quick wins, core investigations, and escalation progress counts.",
+    routine.length === 0 ? "No routine-support action was generated." : routine.map((action) => actionTitle(action, facts)).join("; ") + ".",
     "",
     "## Engineering dependencies",
     "",
@@ -557,6 +576,13 @@ export function readinessBody(facts: ReportFacts): string[] {
       (openActions.length > 0 ? "Generated-action ownership is not all visible. " : "") +
       (nullCases.length > 0 ? "A null-owner case has no simulated acceptance. " : "") +
       "No source record cites a resolution.",
+    "",
+    "## Concerns at this cutoff",
+    "",
+    "These dispositions use only evidence available at the readiness cutoff. Later closure evidence is not included.",
+    (facts.readinessConcerns || []).length === 0
+      ? "No relevant concern was visible at this cutoff."
+      : (facts.readinessConcerns || []).map((row) => "- " + row.id + " " + row.disposition + " (" + row.reason + ")").join("\n"),
   ]
 }
 
@@ -589,7 +615,7 @@ export function closureBody(facts: ReportFacts): string[] {
   const engineering = facts.contributions.filter((row) => row.actorRole === "engineering_contact" && time(row.evidenceAvailableAt) <= time(cutoff))
   const header = facts.closed
     ? "Cutoff " + cutoff + ". Production closure: unresolved. Simulated closure: recorded as fiction. This is not a completed production closure. Archive reference: unresolved (SR-014, O-004)."
-    : "DRAFT. Closure is not complete. This file does not record closure. Cutoff " + cutoff + ". Archive reference: unresolved (SR-014, O-004)."
+    : "DRAFT. Closure is not complete. This file does not record closure. This is not a completed production closure. Cutoff " + cutoff + ". Archive reference: unresolved (SR-014, O-004)."
   const began = facts.conversation.messages.find((row) => row.operationalUrgency === "operational")
   return [
     facts.banner,
@@ -598,7 +624,7 @@ export function closureBody(facts: ReportFacts): string[] {
     "",
     "## 1. Executive summary",
     "",
-    "Production closure: unresolved. Simulated closure: " + (facts.closed ? "recorded as fiction" : "not recorded") + ".",
+    "Production closure: unresolved. Simulated closure: " + (facts.closed ? "recorded as fiction" : "not recorded") + ". Closure decision: " + (facts.closureDecision ? facts.closureDecision.decision : "not attempted") + ". A blocked decision is not a successful lifecycle transition.",
     began ? "The escalation began with " + began.messageId + ": " + envText(began.text) : "No operational message explains the start.",
     "Sentinel found " + groups.escalation.length + " in-escalation cases and " + groups.routine.length + " routine cases. Recommendation: " + facts.recommendation + ".",
     facts.closed
@@ -691,21 +717,23 @@ export function standingBody(facts: ReportFacts): string[] {
   const defects = openDefects(facts)
   const validation = validationState(facts, cutoff)
   const owned = defectOwnership(facts, cutoff)
-  const positive = facts.standing && validation.state === "validated" && owned.accepted
+  const assessment = facts.operationalAssessment || "unknown"
+  const decision = facts.closureDecision
   let ordinary: string
-  if (!facts.clock.standingAsOf) {
-    ordinary = "No standing output is authorized."
-  } else if (!facts.standing) {
-    ordinary = "No standing act was applied, so a positive good-standing determination is not recorded."
-  } else if (validation.state === "conflict" || validation.state === "unknown") {
-    ordinary = "A positive good-standing determination is not supported. " + validationSentence(validation)
+  if (assessment === "supported") {
+    ordinary = "Operational assessment: supported in the simulation. Every relevant concern is resolved, mitigated, or transferred, and Technical Support coordination is confirmed. An open defect may remain. Resolution evidence remains none. This is not a resolution. Engineering acceptance was not inferred."
+  } else if (assessment === "unknown") {
+    ordinary = "Operational assessment: unknown. Conflicting or missing evidence keeps the result unknown. Individual concern dispositions are listed below."
   } else if (validation.state === "not_validated") {
-    ordinary = "Ordinary support is not sustainable from these records because operational restoration is not evidenced. " + validationSentence(validation) + " An open engineering defect is not, by itself, a finding that ordinary support is unsustainable."
-  } else if (!owned.accepted) {
-    ordinary = "A positive good-standing determination is not supported. The workaround is validated, and accepted ownership of the remaining open defect is not recorded."
+    ordinary = "Operational assessment: not supported. Ordinary support is not sustainable from these records because operational restoration is not evidenced. " + validationSentence(validation) + " An open engineering defect is not, by itself, a finding that ordinary support is unsustainable."
   } else {
-    ordinary = "Ordinary support is sustainable in this simulation because the workaround was validated (" + validation.evidence.join(", ") + ") and the open defect is under accepted ownership (" + owned.evidence.join(", ") + "). The defect remains open. Resolution evidence remains none. This is not a resolution."
+    ordinary = "Operational assessment: not supported. One validated workaround does not dispose every relevant concern. Ordinary support is not sustainable as a full restoration. Individual concern dispositions are listed below."
   }
+  const concernLines = (facts.concerns || []).map((row) => row.id + " " + row.disposition + " (" + row.reason + ") evidence " + (row.evidenceIds.join(", ") || "none"))
+  const dutyLines = (facts.responsibilities || []).map((row) => row.duty + ": " + row.status.replace(/_/g, " ") + ". Role " + roleLabel(row.role) + ".")
+  const closureLine = decision
+    ? "Closure decision: " + decision.decision + ". " + (decision.decision === "applied" ? "The fictional closure rule allowed the transition." : decision.decision === "blocked" ? "This is not a successful lifecycle transition." : "No closure act was attempted.")
+    : "Closure decision: not attempted."
   return [
     facts.banner,
     "",
@@ -728,14 +756,25 @@ export function standingBody(facts: ReportFacts): string[] {
       ? "No open documented or suspected defect was in the read issues."
       : "Open defect, not a resolution: " + defects.map((row) => row.issueId + " resolution " + envText(row.resolutionEvidence)).join("; ") + ".",
     owned.accepted
-      ? "Accepted ownership of that defect: " + owned.evidence.join(", ") + "."
-      : "Accepted ownership of every open defect: not recorded at this cutoff.",
+      ? "Technical Support accepted the defect-tracking action (" + owned.evidence.join(", ") + "). That acceptance is coordination. It is not Engineering acceptance."
+      : "Technical Support acceptance of every open defect-tracking action: not recorded at this cutoff.",
+    closureLine,
+    decision && decision.blockers.length > 0 ? "Closure blockers: " + decision.blockers.join("; ") + "." : "Closure blockers: none.",
+    "Satisfaction review recorded: " + (decision && decision.satisfactionReviewRecorded ? "yes" : "no") + ". Satisfaction outcome: " + (decision ? decision.satisfactionOutcome : "unknown") + ". A review act is not proof of customer satisfaction. This rule is fictional.",
+    "",
+    "## Concerns",
+    "",
+    concernLines.length === 0 ? "No relevant operational concern was in evidence." : concernLines.map((line) => "- " + line).join("\n"),
+    "",
+    "## Responsibilities",
+    "",
+    dutyLines.length === 0 ? "No responsibility row was recorded." : dutyLines.map((line) => "- " + line).join("\n"),
     "",
     "## Ordinary support",
     "",
     ordinary,
-    positive
-      ? "Positive good-standing in the simulation: supported by the evidence above. Production standing remains unresolved."
+    assessment === "supported"
+      ? "Positive good-standing in the simulation: supported by the evidence above. Production standing remains unresolved. A closure exception did not create this result."
       : "Positive good-standing in the simulation: not supported.",
   ]
 }

@@ -14,7 +14,8 @@ const FIXTURES = path.resolve(__dirname, "..", "fixtures")
 const OUT = path.join(os.tmpdir(), "sentinel-demo-ui")
 
 const SCENARIOS = [
-  { id: "ecpd-restored", agency: "Example County Police Department", title: "Example County — validated operational restoration" },
+  { id: "ecpd-full", agency: "Example County Police Department", title: "Example County — fully supported operational restoration" },
+  { id: "ecpd-restored", agency: "Example County Police Department", title: "Example County — partial operational restoration" },
   { id: "ecpd", agency: "Example County Police Department", title: "Example County — unsuccessful operational restoration" },
   { id: "ecpd-no-acts", agency: "Example County Police Department", title: "Example County — no activation" },
   { id: "ecpd-identity-only", agency: "Example County Police Department", title: "Example County — identity confirmation only" },
@@ -130,6 +131,7 @@ function executeScenario(id) {
       sourceMinimum: state.sourceMinimum,
       simulatedMinimum: state.simulatedMinimum,
       fictional: state.fictional === true,
+      state,
       files,
     },
   }
