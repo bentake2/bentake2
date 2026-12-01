@@ -1,0 +1,283 @@
+(function () {
+  const view = globalThis.SentinelView
+  const scenarioSelect = document.querySelector("#scenario")
+  const runButton = document.querySelector("#run")
+  const nav = document.querySelector("#nav")
+  const main = document.querySelector("#main")
+  const banner = document.querySelector("#banner")
+  const runMeta = document.querySelector("#run-meta")
+  let payload = null
+  let sectionId = "overview"
+
+  function el(tag, className, text) {
+    return view.create(document, tag, className, text)
+  }
+
+  function showBanner(text) {
+    banner.textContent = text
+  }
+
+  function chip(text) {
+    return el("span", "chip", text)
+  }
+
+  function stat(label, value) {
+    const card = el("article", "card")
+    card.appendChild(el("small", "", label))
+    card.appendChild(el("p", "", value))
+    return card
+  }
+
+  function displayValue(value) {
+    return value === null || value === undefined || value === "" ? "Unavailable" : String(value)
+  }
+
+  function renderNav() {
+    nav.replaceChildren()
+    const summary = payload ? view.summarize(payload) : null
+    for (const section of view.SECTIONS) {
+      const button = el("button", "nav-button" + (section.id === sectionId ? " active" : ""))
+      button.type = "button"
+      button.appendChild(document.createTextNode(section.label))
+      const mark = el("span")
+      if (!section.file) mark.textContent = payload ? "Open" : "Waiting"
+      else if (!payload || !payload.files || !payload.files[section.file]) mark.textContent = "Unavailable"
+      else mark.textContent = "Report"
+      button.appendChild(mark)
+      button.addEventListener("click", function () {
+        sectionId = section.id
+        renderNav()
+        renderMain(summary)
+      })
+      nav.appendChild(button)
+    }
+  }
+
+  function renderOverview(summary) {
+    const wrap = el("div")
+    const outcome = el("section", "panel")
+    outcome.appendChild(el("h2", "", "Operational outcome"))
+    const headline = summary.operationalAssessment ? view.label(summary.operationalAssessment) : "Run the playbook to see an outcome."
+    outcome.appendChild(el("p", summary.operationalAssessment === "supported" ? "callout" : "callout caution", headline))
+    if (summary.closureDecision) outcome.appendChild(el("p", "", "Closure decision: " + view.label(summary.closureDecision) + "."))
+    if (summary.satisfaction) {
+      const satisfactionText = summary.satisfaction.outcome === "unknown" ? "Unknown" : view.label(summary.satisfaction.outcome)
+    outcome.appendChild(el("p", "", "Satisfaction review recorded: " + (summary.satisfaction.reviewRecorded ? "yes" : "no") + ". Outcome: " + satisfactionText + ". The review act is not proof of satisfaction."))
+    }
+    if (summary.blockers && summary.blockers.length > 0) {
+      outcome.appendChild(el("h3", "", "Closure blockers"))
+      for (const blocker of summary.blockers) outcome.appendChild(el("p", "", blocker))
+    }
+    wrap.appendChild(outcome)
+
+    const stats = el("section", "stats")
+    stats.appendChild(stat("Lifecycle", view.label(summary.stoppingPoint)))
+    stats.appendChild(stat("Recommendation", displayValue(summary.recommendation)))
+    stats.appendChild(stat("Escalation cases", displayValue(summary.escalationCases)))
+    stats.appendChild(stat("Routine cases", displayValue(summary.routineCases)))
+    stats.appendChild(stat("Quick wins", displayValue(summary.quickWins)))
+    stats.appendChild(stat("Core investigations", displayValue(summary.coreInvestigations)))
+    stats.appendChild(stat("Routine support", displayValue(summary.routineSupport)))
+    stats.appendChild(stat("Unresolved decisions", summary.unresolved ? String(summary.unresolved.length) : "Unavailable"))
+    wrap.appendChild(stats)
+
+    const stages = [
+      ["activation", "Activation"],
+      ["identity", "Identity"],
+      ["qualification", "Qualification"],
+      ["formal", "Formal escalation"],
+      ["closureReadiness", "Closure readiness"],
+      ["closure", "Closure decision"],
+      ["standing", "Standing assessment"],
+    ]
+    const steps = el("section", "steps")
+    for (const pair of stages) {
+      const value = summary.lifecycle ? summary.lifecycle[pair[0]] : ""
+      const step = el("article", "card step " + (value === "completed" ? "ready" : value === "blocked" ? "blocked" : ""))
+      step.appendChild(el("strong", "", pair[1]))
+      step.appendChild(el("p", "", value ? view.label(value) : "Not in this run"))
+      steps.appendChild(step)
+    }
+    wrap.appendChild(steps)
+
+    if (summary.concerns && summary.concerns.length > 0) {
+      const concerns = el("section", "panel")
+      concerns.appendChild(el("h2", "", "Operational concerns"))
+      const tableRows = summary.concerns.map(function (row) {
+        return [row.id, view.label(row.disposition), row.reason.replace(/_/g, " "), (row.evidenceIds || []).join(", ")]
+      })
+      view.paintTable(concerns, ["Concern", "Disposition", "Reason", "Evidence"], tableRows, document)
+      wrap.appendChild(concerns)
+    }
+
+    if (summary.responsibilities && summary.responsibilities.length > 0) {
+      const duties = el("section", "panel")
+      duties.appendChild(el("h2", "", "Stakeholder responsibilities"))
+      view.paintTable(duties, ["Duty", "Status", "Role"], summary.responsibilities.map(function (row) {
+        return [row.duty, view.label(row.status), row.role]
+      }), document)
+      duties.appendChild(el("p", "muted", "Technical Support confirmation does not confirm Engineering investigation or delivery."))
+      wrap.appendChild(duties)
+    }
+
+    const work = el("section", "panel")
+    work.appendChild(el("h2", "", "Work status"))
+    work.appendChild(el("p", "", "No generated action is marked complete. Quick wins, core investigations, and routine support are counted separately."))
+    work.appendChild(el("p", "", "Quick wins " + displayValue(summary.quickWins) + ". Core investigations " + displayValue(summary.coreInvestigations) + ". Routine support " + displayValue(summary.routineSupport) + "."))
+    wrap.appendChild(work)
+
+    const reports = el("section", "panel")
+    reports.appendChild(el("h2", "", "Report availability"))
+    reports.appendChild(el("p", "muted", "A report file is evidence the engine wrote that section. It is not completed work."))
+    const names = view.SECTIONS.filter(function (section) { return section.file }).map(function (section) {
+      const present = payload.files && payload.files[section.file]
+      return section.label + ": " + (present ? "available" : "unavailable")
+    })
+    reports.appendChild(el("p", "", names.join(". ") + "."))
+    wrap.appendChild(reports)
+
+    if (summary.unresolved && summary.unresolved.length > 0) {
+      const open = el("section", "panel")
+      open.appendChild(el("h2", "", "Unresolved management decisions"))
+      open.appendChild(el("p", "", summary.unresolved.join(", ")))
+      wrap.appendChild(open)
+    }
+
+    const details = document.createElement("details")
+    details.className = "panel"
+    const summaryEl = document.createElement("summary")
+    summaryEl.textContent = "Technical details"
+    details.appendChild(summaryEl)
+    details.appendChild(el("p", "", "Stopping point: " + displayValue(summary.stoppingPoint) + ". Operational assessment: " + displayValue(summary.operationalAssessment) + ". Closure decision: " + displayValue(summary.closureDecision) + "."))
+    wrap.appendChild(details)
+    return wrap
+  }
+
+  function renderSection(section, summary) {
+    const wrap = el("div")
+    wrap.appendChild(el("h2", "", section.label))
+    if (!payload.files || !payload.files[section.file]) {
+      wrap.appendChild(el("p", "empty", view.unavailable(summary.stoppingPoint)))
+      return wrap
+    }
+    const markdown = payload.files[section.file]
+    if (section.id === "cases") {
+      const rows = view.parseCases(markdown)
+      if (rows.length > 0) {
+        view.paintTable(wrap, ["Case", "Scope", "Owner", "Troubleshooting", "Impact"], rows.map(function (row) {
+          return [row.id, row.scope, row.owner, row.troubleshooting, row.impact]
+        }), document)
+      }
+    }
+    if (section.id === "jira") {
+      const rows = view.parseJira(markdown)
+      if (rows.length > 0) {
+        view.paintTable(wrap, ["Issue", "Class", "Delivery", "Commitment", "Resolution", "Detail"], rows.map(function (row) {
+          return [row.id, row.className, row.delivery, row.commitment, row.resolution, row.detail]
+        }), document)
+      }
+    }
+    if (section.id === "actions") {
+      const actions = view.parseActions(markdown)
+      const quick = actions.filter(function (item) { return item.fields.track === "A" })
+      const core = actions.filter(function (item) { return item.fields.track === "B" })
+      const other = actions.filter(function (item) { return item.fields.track !== "A" && item.fields.track !== "B" })
+      const split = el("div", "split")
+      split.appendChild(actionColumn("Quick wins", quick))
+      split.appendChild(actionColumn("Core investigations", core))
+      wrap.appendChild(split)
+      if (other.length > 0) wrap.appendChild(actionColumn("Other generated tracks", other))
+    }
+    const report = el("section", "panel")
+    report.appendChild(el("h3", "", "Engine report"))
+    const body = el("div")
+    view.paintReport(body, markdown, document)
+    report.appendChild(body)
+    wrap.appendChild(report)
+    return wrap
+  }
+
+  function actionColumn(title, actions) {
+    const column = el("section", "panel")
+    column.appendChild(el("h3", "", title))
+    if (actions.length === 0) {
+      column.appendChild(el("p", "empty", "None in this run."))
+      return column
+    }
+    for (const action of actions) {
+      const card = el("article", "evidence-card")
+      card.appendChild(el("p", "evidence-title", action.title))
+      const table = el("table", "field-table")
+      for (const key of ["id", "track", "severity", "complexity", "ownership", "follow-up", "acceptance"]) {
+        if (!action.fields[key]) continue
+        const row = el("tr")
+        row.appendChild(el("th", "", key))
+        row.appendChild(el("td", "", action.fields[key]))
+        table.appendChild(row)
+      }
+      card.appendChild(table)
+      column.appendChild(card)
+    }
+    return column
+  }
+
+  function renderMain(summary) {
+    main.replaceChildren()
+    if (!payload) {
+      main.appendChild(el("p", "empty", "Run the playbook to load engine output for the selected scenario."))
+      return
+    }
+    const current = summary || view.summarize(payload)
+    const section = view.SECTIONS.filter(function (item) { return item.id === sectionId })[0]
+    main.appendChild(section.id === "overview" ? renderOverview(current) : renderSection(section, current))
+  }
+
+  function loadScenarios() {
+    return fetch("/api/scenarios").then(function (response) {
+      return response.json()
+    }).then(function (body) {
+      scenarioSelect.replaceChildren()
+      for (const scenario of body.scenarios) {
+        const option = el("option", "", scenario.title)
+        option.value = scenario.id
+        scenarioSelect.appendChild(option)
+      }
+    })
+  }
+
+  runButton.addEventListener("click", function () {
+    runButton.disabled = true
+    showBanner("Running the selected fictional fixture. The engine is producing this run.")
+    fetch("/api/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scenarioId: scenarioSelect.value }),
+    }).then(function (response) {
+      return response.json()
+    }).then(function (body) {
+      if (!body.ok) {
+        payload = null
+        showBanner("The engine rejected this run. " + (body.errors || []).join(" "))
+        renderNav()
+        renderMain()
+        return
+      }
+      payload = body
+      const summary = view.summarize(body)
+      showBanner(summary.banner || "Fictional data. This run is a simulation. Gate 2 remains open.")
+      runMeta.textContent = body.scenarioId + " · " + body.runId + " · " + body.stoppingPoint
+      renderNav()
+      renderMain(summary)
+    }).catch(function () {
+      showBanner("The local server did not return a run.")
+    }).then(function () {
+      runButton.disabled = false
+    })
+  })
+
+  renderNav()
+  renderMain()
+  loadScenarios().catch(function () {
+    showBanner("The scenario list could not be loaded from the local server.")
+  })
+})()

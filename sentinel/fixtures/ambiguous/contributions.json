@@ -1,0 +1,73 @@
+{
+  "fictional": true,
+  "contributions": [
+    {
+      "contributionId": "contrib-activate",
+      "eventAt": "2026-11-02T09:40:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T09:40:00-05:00",
+      "actorRole": "account_executive",
+      "role": "Account Executive",
+      "action": "Requested manual activation from the operational message",
+      "decision": {
+        "state": "value",
+        "value": "open the fictional playbook"
+      },
+      "outcome": {
+        "state": "value",
+        "value": "activation requested"
+      },
+      "sourceId": "msg-ecpd-1"
+    },
+    {
+      "contributionId": "contrib-1",
+      "eventAt": "2026-11-02T10:05:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T10:05:00-05:00",
+      "actorRole": "technical_support",
+      "role": "Technical Support",
+      "action": "Accepted the fictional urgent handoff",
+      "decision": {
+        "state": "value",
+        "value": "start the existing urgent path"
+      },
+      "outcome": {
+        "state": "value",
+        "value": "handoff recorded"
+      },
+      "sourceId": "msg-ecpd-1"
+    },
+    {
+      "contributionId": "contrib-identity",
+      "eventAt": "2026-11-02T11:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:00:00-05:00",
+      "actorRole": "account_executive",
+      "role": "Account Executive",
+      "action": "Confirmed the sole identity candidate",
+      "decision": {
+        "state": "value",
+        "value": "use the sole account candidate"
+      },
+      "outcome": {
+        "state": "value",
+        "value": "identity confirmation recorded"
+      },
+      "sourceId": "msg-ecpd-1"
+    },
+    {
+      "contributionId": "contrib-eng",
+      "eventAt": "2026-11-13T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-13T09:00:00-05:00",
+      "actorRole": "engineering_contact",
+      "role": "Engineering",
+      "action": "Reported status on the reconnect defect",
+      "decision": {
+        "state": "value",
+        "value": "no delivery date is committed"
+      },
+      "outcome": {
+        "state": "value",
+        "value": "delivery remains null"
+      },
+      "sourceId": "JIRA-ECPD-441"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "lookupId": "lookup-cand-npfa",
+  "queryLabel": "North Pier Fire Authority",
+  "evidenceAvailableAt": "2026-11-02T11:00:00-05:00",
+  "candidates": [
+    {
+      "candidateId": "cand-npfa",
+      "label": "North Pier Fire Authority",
+      "provisionalAccountId": {
+        "state": "value",
+        "value": "ACCT-NPFA-FICTION"
+      },
+      "relationship": "sole"
+    }
+  ]
+}

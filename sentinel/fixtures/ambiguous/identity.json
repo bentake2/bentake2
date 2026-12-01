@@ -1,0 +1,25 @@
+{
+  "lookupId": "lookup-cand-a",
+  "queryLabel": "Example County PD",
+  "evidenceAvailableAt": "2026-11-02T11:00:00-05:00",
+  "candidates": [
+    {
+      "candidateId": "cand-a",
+      "label": "Example County PD",
+      "provisionalAccountId": {
+        "state": "value",
+        "value": "ACCT-ECPD-FICTION"
+      },
+      "relationship": "alias"
+    },
+    {
+      "candidateId": "cand-b",
+      "label": "Example County Police Department",
+      "provisionalAccountId": {
+        "state": "value",
+        "value": "ACCT-ECPD-FICTION"
+      },
+      "relationship": "sole"
+    }
+  ]
+}

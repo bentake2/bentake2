@@ -1,0 +1,20 @@
+{
+  "manifestVersion": "0.1",
+  "fixtureId": "ambiguous",
+  "fictional": true,
+  "description": "Two identity candidates",
+  "files": {
+    "conversation": "conversation.json",
+    "identityCandidates": "identity.json",
+    "cases": "cases.json",
+    "jira": "jira.json",
+    "tags": "tags.json",
+    "duplicateRelationships": "duplicates.json",
+    "statusUpdates": "status.json",
+    "contributions": "contributions.json",
+    "sourceHistory": "history.json",
+    "simulationActs": "acts.json",
+    "clock": "clock.json",
+    "illustrationWindows": "windows.json"
+  }
+}

@@ -1,0 +1,101 @@
+{
+  "retrievalScope": "complete",
+  "cases": [
+    {
+      "caseId": "SF-NPFA-01",
+      "accountId": "ACCT-NPFA-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-11T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "null"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "Morning radio check failed at the harbor station."
+      },
+      "impact": {
+        "state": "value",
+        "value": "Harbor radio check failed."
+      },
+      "troubleshooting": "empty",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "in_escalation",
+      "severity": "low"
+    },
+    {
+      "caseId": "SF-NPFA-02",
+      "accountId": "ACCT-NPFA-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-11T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "null"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "A spare radio battery was requested. This is not the failed check."
+      },
+      "impact": {
+        "state": "value",
+        "value": "Spare radio battery request."
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "routine",
+      "severity": "low"
+    },
+    {
+      "caseId": "SF-NPFA-03",
+      "accountId": "ACCT-NPFA-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-11T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "null"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "Training on the new channel can wait."
+      },
+      "impact": {
+        "state": "value",
+        "value": "Channel training can wait."
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "routine",
+      "severity": "low"
+    }
+  ]
+}

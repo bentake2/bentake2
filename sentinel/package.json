@@ -1,0 +1,18 @@
+{
+  "name": "project-sentinel",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Project Sentinel v0.1 fictional escalation playbook prototype",
+  "engines": {
+    "node": "22.21.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/cli.js",
+    "demo": "node demo-ui/server.cjs",
+    "test": "node --test tests/prototype.test.cjs tests/interface.test.cjs tests/refinement.test.cjs"
+  },
+  "devDependencies": {
+    "typescript": "5.6.3"
+  }
+}

@@ -1,0 +1,210 @@
+{
+  "updates": [
+    {
+      "updateId": "status-441-nov4",
+      "targetType": "jira",
+      "targetId": "JIRA-ECPD-441",
+      "eventAt": "2026-11-04T15:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-04T15:00:00-05:00",
+      "statement": "Technical Support recorded the published reconnect workaround on the Main Station outage. It has not been validated with the agency. No delivery date is recorded.",
+      "deliveryDate": {
+        "state": "null"
+      },
+      "authorRole": "technical_support"
+    },
+    {
+      "updateId": "status-441-nov13",
+      "targetType": "jira",
+      "targetId": "JIRA-ECPD-441",
+      "eventAt": "2026-11-13T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-13T09:00:00-05:00",
+      "statement": "No committed delivery date. Next expected update is proposed for 2026-12-04.",
+      "deliveryDate": {
+        "state": "null"
+      },
+      "authorRole": "engineering_contact"
+    },
+    {
+      "updateId": "status-full-sf-ecpd-01",
+      "targetType": "case",
+      "targetId": "SF-ECPD-01",
+      "eventAt": "2026-11-23T14:10:00-05:00",
+      "evidenceAvailableAt": "2026-11-23T14:10:00-05:00",
+      "statement": "Main Station uploads completed on the published reconnect workaround during the observed shift. The defect record stays open.",
+      "deliveryDate": {
+        "state": "null"
+      },
+      "authorRole": "technical_support",
+      "disposition": "mitigation"
+    },
+    {
+      "updateId": "status-full-sf-ecpd-02",
+      "targetType": "case",
+      "targetId": "SF-ECPD-02",
+      "eventAt": "2026-11-23T14:11:00-05:00",
+      "evidenceAvailableAt": "2026-11-23T14:11:00-05:00",
+      "statement": "The Annex interview recording completed after staff used the same reconnect workaround. No separate defect was opened.",
+      "deliveryDate": {
+        "state": "null"
+      },
+      "authorRole": "technical_support",
+      "disposition": "mitigation"
+    },
+    {
+      "updateId": "status-full-sf-ecpd-03",
+      "targetType": "case",
+      "targetId": "SF-ECPD-03",
+      "eventAt": "2026-11-23T14:12:00-05:00",
+      "evidenceAvailableAt": "2026-11-23T14:12:00-05:00",
+      "statement": "Evidence-desk check-in completed on the workaround. Technical Support is carrying the empty owner field. The source troubleshooting text is still unknown.",
+      "deliveryDate": {
+        "state": "null"
+      },
+      "authorRole": "technical_support",
+      "disposition": "mitigation"
+    },
+    {
+      "updateId": "status-full-sf-ecpd-04",
+      "targetType": "case",
+      "targetId": "SF-ECPD-04",
+      "eventAt": "2026-11-23T14:13:00-05:00",
+      "evidenceAvailableAt": "2026-11-23T14:13:00-05:00",
+      "statement": "The patrol upload queue cleared after vehicles used the documented reconnect steps.",
+      "deliveryDate": {
+        "state": "null"
+      },
+      "authorRole": "technical_support",
+      "disposition": "mitigation"
+    },
+    {
+      "updateId": "status-full-sf-ecpd-05",
+      "targetType": "case",
+      "targetId": "SF-ECPD-05",
+      "eventAt": "2026-11-23T14:14:00-05:00",
+      "evidenceAvailableAt": "2026-11-23T14:14:00-05:00",
+      "statement": "South garage cameras held a charge through the shift after the dock workaround.",
+      "deliveryDate": {
+        "state": "null"
+      },
+      "authorRole": "technical_support",
+      "disposition": "mitigation"
+    },
+    {
+      "updateId": "status-full-sf-ecpd-06",
+      "targetType": "case",
+      "targetId": "SF-ECPD-06",
+      "eventAt": "2026-11-23T14:15:00-05:00",
+      "evidenceAvailableAt": "2026-11-23T14:15:00-05:00",
+      "statement": "The in-car camera recorded a test clip on the workaround. The empty troubleshooting field was described in this shift note and was not rewritten in the source case.",
+      "deliveryDate": {
+        "state": "null"
+      },
+      "authorRole": "technical_support",
+      "disposition": "mitigation"
+    },
+    {
+      "updateId": "status-full-sf-ecpd-07",
+      "targetType": "case",
+      "targetId": "SF-ECPD-07",
+      "eventAt": "2026-11-23T14:16:00-05:00",
+      "evidenceAvailableAt": "2026-11-23T14:16:00-05:00",
+      "statement": "Battery replacements were logged and the cameras stayed up on the workaround. The source troubleshooting field is still empty.",
+      "deliveryDate": {
+        "state": "null"
+      },
+      "authorRole": "technical_support",
+      "disposition": "mitigation"
+    },
+    {
+      "updateId": "status-full-sf-ecpd-08",
+      "targetType": "case",
+      "targetId": "SF-ECPD-08",
+      "eventAt": "2026-11-23T14:17:00-05:00",
+      "evidenceAvailableAt": "2026-11-23T14:17:00-05:00",
+      "statement": "The repeat Main Station record showed the same restored uploads. No new failure was observed.",
+      "deliveryDate": {
+        "state": "null"
+      },
+      "authorRole": "technical_support",
+      "disposition": "mitigation"
+    },
+    {
+      "updateId": "status-full-sf-ecpd-09",
+      "targetType": "case",
+      "targetId": "SF-ECPD-09",
+      "eventAt": "2026-11-23T14:18:00-05:00",
+      "evidenceAvailableAt": "2026-11-23T14:18:00-05:00",
+      "statement": "The same symptom window stayed up on the workaround. The duplicate relationship was not closed in the source.",
+      "deliveryDate": {
+        "state": "null"
+      },
+      "authorRole": "technical_support",
+      "disposition": "mitigation"
+    },
+    {
+      "updateId": "status-full-sf-ecpd-12",
+      "targetType": "case",
+      "targetId": "SF-ECPD-12",
+      "eventAt": "2026-11-23T14:19:00-05:00",
+      "evidenceAvailableAt": "2026-11-23T14:19:00-05:00",
+      "statement": "The lobby camera stayed up on the published reconnect workaround for the observed shift.",
+      "deliveryDate": {
+        "state": "null"
+      },
+      "authorRole": "technical_support",
+      "disposition": "mitigation"
+    },
+    {
+      "updateId": "status-full-441",
+      "targetType": "jira",
+      "targetId": "JIRA-ECPD-441",
+      "eventAt": "2026-11-23T14:30:00-05:00",
+      "evidenceAvailableAt": "2026-11-23T14:30:00-05:00",
+      "statement": "The published reconnect workaround held at the observed sites. JIRA-ECPD-441 remains an open documented defect. Resolution evidence is none. No delivery date is committed.",
+      "deliveryDate": {
+        "state": "null"
+      },
+      "authorRole": "technical_support",
+      "disposition": "mitigation"
+    },
+    {
+      "updateId": "status-full-residual",
+      "targetType": "jira",
+      "targetId": "JIRA-ECPD-441",
+      "eventAt": "2026-11-23T14:31:00-05:00",
+      "evidenceAvailableAt": "2026-11-23T14:31:00-05:00",
+      "statement": "Technical Support can carry the residual open defect on ordinary support because the observed sites stayed up on the workaround. This note is not Engineering acceptance and it does not cite a fix or a delivery commitment.",
+      "deliveryDate": {
+        "state": "null"
+      },
+      "authorRole": "technical_support",
+      "disposition": "ordinary_support_residual"
+    },
+    {
+      "updateId": "status-full-442",
+      "targetType": "jira",
+      "targetId": "JIRA-ECPD-442",
+      "eventAt": "2026-11-23T14:32:00-05:00",
+      "evidenceAvailableAt": "2026-11-23T14:32:00-05:00",
+      "statement": "The south garage firmware was checked against the station record. It is explicitly not a defect. No fix and no delivery commitment are required.",
+      "deliveryDate": {
+        "state": "null"
+      },
+      "authorRole": "technical_support",
+      "disposition": "unspecified"
+    },
+    {
+      "updateId": "status-full-satisfaction",
+      "targetType": "case",
+      "targetId": "SF-ECPD-01",
+      "eventAt": "2026-11-23T15:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-23T15:00:00-05:00",
+      "statement": "The agency accepts continued ordinary support while the reconnect defect remains open. This is conditional acceptance, not a statement that the customer is fully satisfied.",
+      "deliveryDate": {
+        "state": "null"
+      },
+      "authorRole": "csm",
+      "disposition": "satisfaction_conditional"
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "acts": [
+    {
+      "actId": "act-npfa-on",
+      "action": "manual_activation",
+      "actorRole": "initiating_stakeholder",
+      "at": "2026-11-02T09:40:00-05:00",
+      "evidenceIds": [
+        "msg-npfa-1"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "value",
+        "value": "conv-npfa"
+      },
+      "targetType": "conversation"
+    },
+    {
+      "actId": "act-npfa-id",
+      "action": "identity_confirmation",
+      "actorRole": "account_executive",
+      "at": "2026-11-02T11:00:00-05:00",
+      "evidenceIds": [
+        "cand-npfa"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "value",
+        "value": "cand-npfa"
+      },
+      "targetType": "identity"
+    }
+  ]
+}

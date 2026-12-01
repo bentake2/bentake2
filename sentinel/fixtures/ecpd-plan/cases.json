@@ -1,0 +1,447 @@
+{
+  "retrievalScope": "complete",
+  "cases": [
+    {
+      "caseId": "SF-ECPD-01",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "Main Station body cameras drop offline after a short network blip, and the end-of-shift upload does not finish."
+      },
+      "impact": {
+        "state": "value",
+        "value": "cameras offline at Main Station"
+      },
+      "troubleshooting": "present",
+      "relatedIds": [
+        "JIRA-ECPD-441"
+      ],
+      "site": {
+        "state": "value",
+        "value": "Main"
+      },
+      "symptomWindow": {
+        "state": "value",
+        "value": "w1"
+      },
+      "scope": "in_escalation",
+      "severity": "urgent"
+    },
+    {
+      "caseId": "SF-ECPD-02",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "The Annex interview-room recording stopped when that camera dropped."
+      },
+      "impact": {
+        "state": "value",
+        "value": "Annex interview-room camera drops during recorded interviews."
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "value",
+        "value": "Annex"
+      },
+      "symptomWindow": {
+        "state": "value",
+        "value": "w2"
+      },
+      "scope": "in_escalation",
+      "severity": "high"
+    },
+    {
+      "caseId": "SF-ECPD-03",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "null"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "Cameras dropping again at the evidence desk, and the case owner field is empty."
+      },
+      "impact": {
+        "state": "value",
+        "value": "Evidence-desk camera drops while staff are checking in property."
+      },
+      "troubleshooting": {
+        "state": "unknown"
+      },
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "in_escalation",
+      "severity": "medium"
+    },
+    {
+      "caseId": "SF-ECPD-04",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "Patrol uploads sit in the queue after vehicles return. This is not the Annex camera drop."
+      },
+      "impact": {
+        "state": "value",
+        "value": "Evidence upload queue stalls after patrol returns."
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "in_escalation",
+      "severity": "medium"
+    },
+    {
+      "caseId": "SF-ECPD-05",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "Vehicles leave the south garage with cameras that did not charge."
+      },
+      "impact": {
+        "state": "value",
+        "value": "South garage dock does not charge the fleet cameras."
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "in_escalation",
+      "severity": "high"
+    },
+    {
+      "caseId": "SF-ECPD-06",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "The in-car camera will not record, and the troubleshooting field is empty."
+      },
+      "impact": {
+        "state": "value",
+        "value": "In-car camera will not record."
+      },
+      "troubleshooting": "empty",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "in_escalation",
+      "severity": "medium"
+    },
+    {
+      "caseId": "SF-ECPD-07",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "Battery replacements are mentioned, and the troubleshooting field is empty."
+      },
+      "impact": {
+        "state": "value",
+        "value": "Body-camera battery replacements have no troubleshooting note."
+      },
+      "troubleshooting": "empty",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "in_escalation",
+      "severity": "medium"
+    },
+    {
+      "caseId": "SF-ECPD-08",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "Second case for the same Main Station outage already recorded on SF-ECPD-01."
+      },
+      "impact": {
+        "state": "value",
+        "value": "Repeat record of the Main Station outage."
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "value",
+        "value": "Main"
+      },
+      "symptomWindow": {
+        "state": "value",
+        "value": "w1"
+      },
+      "scope": "in_escalation",
+      "severity": "medium"
+    },
+    {
+      "caseId": "SF-ECPD-09",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "Same site and symptom window as SF-ECPD-01. The match is recorded, not decided."
+      },
+      "impact": {
+        "state": "value",
+        "value": "Main Station outage in the same symptom window."
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "value",
+        "value": "Main"
+      },
+      "symptomWindow": {
+        "state": "value",
+        "value": "w1"
+      },
+      "scope": "in_escalation",
+      "severity": "medium"
+    },
+    {
+      "caseId": "SF-ECPD-10",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "training"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "A trainer asked for the new evidence-sync steps. This is not an outage."
+      },
+      "impact": {
+        "state": "value",
+        "value": "Training request for the new evidence-sync steps."
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "in_escalation",
+      "severity": "low"
+    },
+    {
+      "caseId": "SF-ECPD-11",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "A user asked how to export one clip. This is not an outage."
+      },
+      "impact": {
+        "state": "value",
+        "value": "Question about exporting one clip."
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "routine",
+      "severity": "low"
+    },
+    {
+      "caseId": "SF-ECPD-12",
+      "accountId": "ACCT-ECPD-FICTION",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "The lobby camera stays up only when staff use the published reconnect workaround."
+      },
+      "impact": {
+        "state": "value",
+        "value": "Lobby camera stays up only with the published reconnect workaround."
+      },
+      "troubleshooting": "present",
+      "relatedIds": [
+        "JIRA-ECPD-441"
+      ],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "in_escalation",
+      "severity": "medium"
+    },
+    {
+      "caseId": "SF-OTHER-1",
+      "accountId": "OTHER-AGENCY",
+      "status": "open",
+      "owner": {
+        "state": "value",
+        "value": "technical_support"
+      },
+      "eventAt": "2026-10-01T09:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "lastNoteAt": {
+        "state": "value",
+        "value": "2026-11-01T09:00:00-05:00"
+      },
+      "noteText": {
+        "state": "value",
+        "value": "Other agency record. Do not disclose."
+      },
+      "impact": {
+        "state": "value",
+        "value": "do not disclose"
+      },
+      "troubleshooting": "present",
+      "relatedIds": [],
+      "site": {
+        "state": "null"
+      },
+      "symptomWindow": {
+        "state": "null"
+      },
+      "scope": "in_escalation",
+      "severity": "medium"
+    }
+  ]
+}

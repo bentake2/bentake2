@@ -1,0 +1,30 @@
+{
+  "records": [
+    {
+      "historyId": "EC-2025-03",
+      "kind": "formal",
+      "formalApprovalAt": {
+        "state": "value",
+        "value": "2025-03-18T12:00:00-05:00"
+      },
+      "eventAt": "2025-03-18T12:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "theme": "camera fleet",
+      "citation": "fictional cited record EC-2025-03",
+      "coverageNote": "cited"
+    },
+    {
+      "historyId": "EC-2025-11",
+      "kind": "formal",
+      "formalApprovalAt": {
+        "state": "value",
+        "value": "2025-11-12T12:00:00-05:00"
+      },
+      "eventAt": "2025-11-12T12:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00",
+      "theme": "evidence workflow",
+      "citation": "fictional cited record EC-2025-11",
+      "coverageNote": "cited"
+    }
+  ]
+}
