@@ -77,6 +77,42 @@ function byCutoff<T extends { evidenceAvailableAt: string }>(rows: T[], cutoff: 
   return rows.filter((row) => time(row.evidenceAvailableAt) <= time(cutoff))
 }
 
+function validationState(facts: ReportFacts, cutoff: string): { state: "validated" | "not_validated" | "unknown" | "conflict"; evidence: string[] } {
+  const rows = facts.tags.filter((row) => time(row.evidenceAvailableAt) <= time(cutoff) && (row.tag === "workaround_validated" || row.tag === "workaround_not_validated"))
+  const positive = rows.filter((row) => row.tag === "workaround_validated")
+  const negative = rows.filter((row) => row.tag === "workaround_not_validated")
+  if (positive.length > 0 && negative.length > 0) return { state: "conflict", evidence: rows.map((row) => row.tagId).sort() }
+  if (positive.length > 0) return { state: "validated", evidence: positive.map((row) => row.tagId).sort() }
+  if (negative.length > 0) return { state: "not_validated", evidence: negative.map((row) => row.tagId).sort() }
+  return { state: "unknown", evidence: [] }
+}
+
+function openDefects(facts: ReportFacts): JiraRow[] {
+  return facts.issues.filter((row) => (row.class === "documented_bug" || row.class === "suspected_bug") && row.resolutionEvidence !== "cited")
+}
+
+function defectOwnership(facts: ReportFacts, cutoff: string): { accepted: boolean; evidence: string[] } {
+  const defects = openDefects(facts)
+  const acts = actsUntil(facts.applied, cutoff)
+  const evidence: string[] = []
+  if (defects.length === 0) return { accepted: false, evidence }
+  for (const defect of defects) {
+    const action = facts.actions.find((item) => item.sourceId === defect.issueId && item.ruleId === "RULE-B-DEFECT")
+    const hit = action ? accepted(acts, action.actionId) : undefined
+    if (!hit) return { accepted: false, evidence }
+    evidence.push(hit.actId)
+  }
+  return { accepted: true, evidence: evidence.sort() }
+}
+
+function validationSentence(state: { state: string; evidence: string[] }): string {
+  const evidence = state.evidence.length > 0 ? state.evidence.join(", ") : "none"
+  if (state.state === "validated") return "Workaround validation: validated (" + evidence + ", tag workaround_validated). A validated workaround is not a resolution."
+  if (state.state === "not_validated") return "Workaround validation: not validated (" + evidence + ", tag workaround_not_validated)."
+  if (state.state === "conflict") return "Workaround validation: unknown, because validated and not-validated tags both apply (" + evidence + ")."
+  return "Workaround validation: unknown. No structured validation tag was available at this cutoff."
+}
+
 function condition(facts: ReportFacts, name: string): ConditionResult | undefined {
   return facts.conditions.find((item) => item.name === name)
 }
@@ -408,7 +444,7 @@ export function progressBody(facts: ReportFacts): string[] {
       "Production decider: unresolved (O-001).",
       "Elevated coordination: " + (condition(facts, "Elevated coordination")?.result || "unknown") + ".",
       "Checklist recommendation: " + facts.recommendation + ".",
-      "Workaround validation: " + (updates.some((row) => row.statement.toLowerCase().indexOf("not been validated") !== -1) ? "the status in evidence says the workaround has not been validated." : "unknown at this cutoff."),
+      validationSentence(validationState(facts, cutoff)),
     ]),
   ]
 }
@@ -464,8 +500,7 @@ export function readinessBody(facts: ReportFacts): string[] {
   const openActions = facts.actions.filter((action) => !accepted(acts, action.actionId))
   const nullCases = facts.cases.filter((row) => row.owner.state === "null" && !accepted(acts, row.caseId))
   const unresolved = facts.issues.filter((row) => row.resolutionEvidence !== "cited")
-  const validated = updates.some((row) => row.statement.toLowerCase().indexOf("validated") !== -1 && row.statement.toLowerCase().indexOf("not been validated") === -1)
-  const notValidated = updates.some((row) => row.statement.toLowerCase().indexOf("not been validated") !== -1)
+  const validation = validationState(facts, cutoff)
   return [
     facts.banner,
     "",
@@ -485,11 +520,11 @@ export function readinessBody(facts: ReportFacts): string[] {
     "",
     "## Workaround",
     "",
-    notValidated
-      ? "Not validated. A status update says the workaround has not been validated, and no later in-cutoff record reverses that."
-      : validated
-        ? "A status update says a workaround was validated. That does not cite a resolution."
-        : "Unknown. No status update at this cutoff says whether a workaround was validated.",
+    validation.state === "not_validated"
+      ? "Not validated. " + validationSentence(validation)
+      : validation.state === "validated"
+        ? validationSentence(validation) + " That does not cite a resolution."
+        : validationSentence(validation),
     "",
     "## Engineering dependencies",
     "",
@@ -546,6 +581,8 @@ export function closureBody(facts: ReportFacts): string[] {
   const acts = actsUntil(facts.applied, cutoff)
   const reviews = acts.filter((act) => ["technical_disposition_review", "satisfaction_review", "stakeholder_agreement"].indexOf(act.action) !== -1)
   const updates = byCutoff(facts.statuses, cutoff)
+  const validation = validationState(facts, cutoff)
+  const owned = defectOwnership(facts, cutoff)
   const intake = facts.clock.initialAssessmentAsOf
   const groups = caseGroups(byCutoff(facts.cases, cutoff))
   const supportActs = acts.filter((act) => act.actorRole === "technical_support")
@@ -578,7 +615,7 @@ export function closureBody(facts: ReportFacts): string[] {
     "",
     "At intake (" + intake + "): " + (began ? envText(began.text) : "no operational message") + " Cases already in evidence described the impacts in section 2. Delivery dates in evidence were " + (facts.issues.map((row) => row.issueId + " " + envText(row.deliveryDate)).join("; ") || "unknown") + ".",
     "At the final cutoff (" + cutoff + "): " + (updates.length === 0 ? "no status update had arrived." : updates.map((row) => envText(row.statement)).join(" ")),
-    "What changed: coordination acts were recorded, and status updates arrived. What did not change: no resolution is cited, and a null delivery date was not replaced with a commitment.",
+    "What changed: coordination acts were recorded, and status updates arrived. " + validationSentence(validation) + " What did not change: no resolution is cited, and a null delivery date was not replaced with a commitment.",
     "",
     "## 4. Stakeholders",
     "",
@@ -587,7 +624,7 @@ export function closureBody(facts: ReportFacts): string[] {
     "## 5. Technical findings",
     "",
     facts.issues.length === 0 ? "No engineering issue was read." : facts.issues.map(issueLine).join("\n"),
-    "A confirmed delivery date is not a confirmed resolution. No source record cites a resolution, so nothing is reported as resolved.",
+    "A confirmed delivery date is not a confirmed resolution. No source record cites a resolution, so nothing is reported as resolved. " + validationSentence(validation) + (owned.accepted ? " Accepted ownership of the open defect: " + owned.evidence.join(", ") + "." : " Accepted ownership of every open defect: not recorded at this cutoff."),
     "",
     "## 6. Salesforce dispositions",
     "",
@@ -623,7 +660,7 @@ export function closureBody(facts: ReportFacts): string[] {
     "",
     reviews.length === 0 ? "No reviews at or before the final cutoff." : reviews.map((act) => roleLabel(act.actorRole) + " " + act.action + " at " + act.at).join("; ") + ".",
     facts.closed
-      ? "The fictional manager recorded closure after those reviews. The source defect is still unresolved, so the acceptance is a simulated act rather than evidence that the operational issue is fixed."
+      ? "The fictional manager recorded closure after those reviews. Simulated closure does not validate a workaround, does not complete an open action, and does not make ordinary support sustainable. " + validationSentence(validation) + (validation.state === "validated" && owned.accepted ? " The open defect remains under accepted ownership. That is not a resolution." : " Operational restoration is not established by the closure act.")
       : "Closure is not complete, so these reviews do not accept closure.",
     "",
     "## 12. Standing",
@@ -648,33 +685,58 @@ export function closureBody(facts: ReportFacts): string[] {
 }
 
 export function standingBody(facts: ReportFacts): string[] {
+  const cutoff = facts.clock.standingAsOf || facts.clock.finalReportAsOf
   const routine = facts.cases.filter((row) => row.scope === "routine")
   const escalation = facts.cases.filter((row) => row.scope === "in_escalation")
-  const openDefect = facts.issues.some((row) => (row.class === "documented_bug" || row.class === "suspected_bug") && row.resolutionEvidence !== "cited")
-  const sustainable = escalation.length === 0 && !openDefect
+  const defects = openDefects(facts)
+  const validation = validationState(facts, cutoff)
+  const owned = defectOwnership(facts, cutoff)
+  const positive = facts.standing && validation.state === "validated" && owned.accepted
+  let ordinary: string
+  if (!facts.clock.standingAsOf) {
+    ordinary = "No standing output is authorized."
+  } else if (!facts.standing) {
+    ordinary = "No standing act was applied, so a positive good-standing determination is not recorded."
+  } else if (validation.state === "conflict" || validation.state === "unknown") {
+    ordinary = "A positive good-standing determination is not supported. " + validationSentence(validation)
+  } else if (validation.state === "not_validated") {
+    ordinary = "Ordinary support is not sustainable from these records because operational restoration is not evidenced. " + validationSentence(validation) + " An open engineering defect is not, by itself, a finding that ordinary support is unsustainable."
+  } else if (!owned.accepted) {
+    ordinary = "A positive good-standing determination is not supported. The workaround is validated, and accepted ownership of the remaining open defect is not recorded."
+  } else {
+    ordinary = "Ordinary support is sustainable in this simulation because the workaround was validated (" + validation.evidence.join(", ") + ") and the open defect is under accepted ownership (" + owned.evidence.join(", ") + "). The defect remains open. Resolution evidence remains none. This is not a resolution."
+  }
   return [
     facts.banner,
     "",
     facts.clock.standingAsOf
-      ? "Cutoff " + facts.clock.standingAsOf + ". Simulated determination: " + (facts.standing ? "fictional simulation" : "not recorded") + "."
+      ? "Cutoff " + cutoff + ". Simulated determination: " + (facts.standing ? "fictional simulation" : "not recorded") + "."
       : "standingAsOf is absent. No standing output is authorized.",
     "Production standing: unresolved (MG-8). Score: none.",
     "Closing an escalation does not set production standing.",
+    "Simulated closure does not validate a workaround and does not complete an action.",
     "",
     "## Evidence",
     "",
     facts.standing
       ? "A fictional manager recorded standing_determination at or before the standing cutoff. The act carries no score."
       : "No standing act was applied.",
+    validationSentence(validation),
     "Routine cases: " + (routine.map((row) => row.caseId + " " + envText(row.impact)).join("; ") || "none") + ".",
     "In-escalation cases still on the source: " + (escalation.map((row) => row.caseId + " " + envText(row.impact)).join("; ") || "none") + ".",
-    openDefect ? "An engineering issue is still an open defect without cited resolution." : "No open documented or suspected defect was in the read issues.",
+    defects.length === 0
+      ? "No open documented or suspected defect was in the read issues."
+      : "Open defect, not a resolution: " + defects.map((row) => row.issueId + " resolution " + envText(row.resolutionEvidence)).join("; ") + ".",
+    owned.accepted
+      ? "Accepted ownership of that defect: " + owned.evidence.join(", ") + "."
+      : "Accepted ownership of every open defect: not recorded at this cutoff.",
     "",
     "## Ordinary support",
     "",
-    sustainable
-      ? "Ordinary support matches the records that were read: no in-escalation case and no open defect remained. Production standing is still unresolved."
-      : "Ordinary support is not sustainable from these records. In-escalation work or an open defect is still present. The simulated determination does not remove that evidence.",
+    ordinary,
+    positive
+      ? "Positive good-standing in the simulation: supported by the evidence above. Production standing remains unresolved."
+      : "Positive good-standing in the simulation: not supported.",
   ]
 }
 

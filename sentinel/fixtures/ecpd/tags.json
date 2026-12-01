@@ -35,6 +35,15 @@
       "appliedBy": "source",
       "eventAt": "2026-11-02T08:00:00-05:00",
       "evidenceAvailableAt": "2026-11-02T11:10:00-05:00"
+    },
+    {
+      "tagId": "tag-workaround-open",
+      "targetType": "jira",
+      "targetId": "JIRA-ECPD-441",
+      "tag": "workaround_not_validated",
+      "appliedBy": "source",
+      "eventAt": "2026-11-04T15:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-04T15:00:00-05:00"
     }
   ]
 }

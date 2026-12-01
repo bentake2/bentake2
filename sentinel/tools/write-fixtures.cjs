@@ -204,19 +204,20 @@ function ecpdTags() {
       tag("tag-renewal", "message", "msg-ecpd-1", "renewal_window"),
       tag("tag-theme", "case", "SF-ECPD-01", "recurring_theme"),
       tag("tag-workaround-12", "case", "SF-ECPD-12", "workaround"),
+      tag("tag-workaround-open", "jira", "JIRA-ECPD-441", "workaround_not_validated", "2026-11-04T15:00:00-05:00", "2026-11-04T15:00:00-05:00"),
     ],
   }
 }
 
-function tag(id, targetType, targetId, name) {
+function tag(id, targetType, targetId, name, eventAt, evidenceAvailableAt) {
   return {
     tagId: id,
     targetType,
     targetId,
     tag: name,
     appliedBy: "source",
-    eventAt: T0,
-    evidenceAvailableAt: "2026-11-02T11:10:00-05:00",
+    eventAt: eventAt || T0,
+    evidenceAvailableAt: evidenceAvailableAt || "2026-11-02T11:10:00-05:00",
   }
 }
 
@@ -461,6 +462,52 @@ pack("ecpd-plan", "ecpd-plan", "Example County with one case moved out of routin
   ...ecpdCommon,
   cases: planCases,
   acts: ecpdActs(false),
+})
+
+const restoredTags = {
+  tags: ecpdTags().tags
+    .filter((row) => row.tag !== "workaround_not_validated")
+    .concat([tag(
+      "tag-workaround-validated",
+      "jira",
+      "JIRA-ECPD-441",
+      "workaround_validated",
+      "2026-11-21T15:00:00-05:00",
+      "2026-11-21T15:00:00-05:00",
+    )]),
+}
+const restoredStatus = {
+  updates: sharedStatus().updates.concat([{
+    updateId: "status-441-nov21",
+    targetType: "jira",
+    targetId: "JIRA-ECPD-441",
+    eventAt: "2026-11-21T15:00:00-05:00",
+    evidenceAvailableAt: "2026-11-21T15:00:00-05:00",
+    statement: "Technical Support and the agency validated the published reconnect workaround. Main Station uploads completed on that workaround during the observed shift. The defect remains open. No delivery date is recorded.",
+    deliveryDate: { state: "null" },
+    authorRole: "technical_support",
+  }]),
+}
+const restoredContributions = {
+  fictional: true,
+  contributions: contributions().contributions.concat([{
+    contributionId: "contrib-validate",
+    eventAt: "2026-11-21T15:00:00-05:00",
+    evidenceAvailableAt: "2026-11-21T15:00:00-05:00",
+    actorRole: "technical_support",
+    role: "Technical Support",
+    action: "Validated the published reconnect workaround with the agency",
+    decision: { state: "value", value: "treat shift uploads as restored on the workaround" },
+    outcome: { state: "value", value: "operational restoration recorded; defect remains open" },
+    sourceId: "JIRA-ECPD-441",
+  }]),
+}
+pack("ecpd-restored", "ecpd-restored", "Example County after a validated workaround; the defect stays open", {
+  ...ecpdCommon,
+  tags: restoredTags,
+  status: restoredStatus,
+  contributions: restoredContributions,
+  acts: ecpdActs(true),
 })
 
 pack("ambiguous", "ambiguous", "Two identity candidates", {

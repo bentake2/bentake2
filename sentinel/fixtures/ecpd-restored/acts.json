@@ -1,0 +1,340 @@
+{
+  "acts": [
+    {
+      "actId": "act-activate",
+      "action": "manual_activation",
+      "actorRole": "account_executive",
+      "at": "2026-11-02T09:40:00-05:00",
+      "evidenceIds": [
+        "msg-ecpd-1"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "value",
+        "value": "conv-ecpd"
+      },
+      "targetType": "conversation"
+    },
+    {
+      "actId": "act-identity",
+      "action": "identity_confirmation",
+      "actorRole": "account_executive",
+      "at": "2026-11-02T11:00:00-05:00",
+      "evidenceIds": [
+        "cand-ecpd"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "value",
+        "value": "cand-ecpd"
+      },
+      "targetType": "identity"
+    },
+    {
+      "actId": "act-handoff",
+      "action": "urgent_handoff_acceptance",
+      "actorRole": "technical_support",
+      "at": "2026-11-02T11:05:00-05:00",
+      "evidenceIds": [
+        "msg-ecpd-1"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "value",
+        "value": "3bd5ac9e04cbe15f"
+      },
+      "targetType": "handoff"
+    },
+    {
+      "actId": "act-formal",
+      "action": "formal_escalation_approval",
+      "actorRole": "fictional_manager",
+      "at": "2026-11-02T15:00:00-05:00",
+      "evidenceIds": [
+        "qualification-conv-ecpd"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "null"
+      },
+      "targetType": "qualification"
+    },
+    {
+      "actId": "act-lead",
+      "action": "lead_acceptance",
+      "actorRole": "account_executive",
+      "at": "2026-11-02T16:00:00-05:00",
+      "evidenceIds": [
+        "2fc271aa5dc8d1b8"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "value",
+        "value": "2fc271aa5dc8d1b8"
+      },
+      "targetType": "owner"
+    },
+    {
+      "actId": "act-support",
+      "action": "support_acceptance",
+      "actorRole": "technical_support",
+      "at": "2026-11-02T16:05:00-05:00",
+      "evidenceIds": [
+        "0bd264777aa95128"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "value",
+        "value": "0bd264777aa95128"
+      },
+      "targetType": "owner"
+    },
+    {
+      "actId": "act-case-03",
+      "action": "ownership_acceptance",
+      "actorRole": "technical_support",
+      "at": "2026-11-22T15:00:00-05:00",
+      "evidenceIds": [
+        "SF-ECPD-03"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "value",
+        "value": "SF-ECPD-03"
+      },
+      "targetType": "case"
+    },
+    {
+      "actId": "act-own-0",
+      "action": "ownership_acceptance",
+      "actorRole": "technical_support",
+      "at": "2026-11-22T15:10:00-05:00",
+      "evidenceIds": [
+        "b977066186ee4120"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "value",
+        "value": "b977066186ee4120"
+      },
+      "targetType": "action"
+    },
+    {
+      "actId": "act-own-1",
+      "action": "ownership_acceptance",
+      "actorRole": "technical_support",
+      "at": "2026-11-22T15:11:00-05:00",
+      "evidenceIds": [
+        "beb31a47ab7ff0df"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "value",
+        "value": "beb31a47ab7ff0df"
+      },
+      "targetType": "action"
+    },
+    {
+      "actId": "act-own-2",
+      "action": "ownership_acceptance",
+      "actorRole": "technical_support",
+      "at": "2026-11-22T15:12:00-05:00",
+      "evidenceIds": [
+        "b86d861862c602d5"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "value",
+        "value": "b86d861862c602d5"
+      },
+      "targetType": "action"
+    },
+    {
+      "actId": "act-own-3",
+      "action": "ownership_acceptance",
+      "actorRole": "technical_support",
+      "at": "2026-11-22T15:13:00-05:00",
+      "evidenceIds": [
+        "ac63e1cd4ee1d37c"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "value",
+        "value": "ac63e1cd4ee1d37c"
+      },
+      "targetType": "action"
+    },
+    {
+      "actId": "act-own-4",
+      "action": "ownership_acceptance",
+      "actorRole": "technical_support",
+      "at": "2026-11-22T15:14:00-05:00",
+      "evidenceIds": [
+        "f717350eb38f158a"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "value",
+        "value": "f717350eb38f158a"
+      },
+      "targetType": "action"
+    },
+    {
+      "actId": "act-own-5",
+      "action": "ownership_acceptance",
+      "actorRole": "technical_support",
+      "at": "2026-11-22T15:15:00-05:00",
+      "evidenceIds": [
+        "36d122a0b5a302e3"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "value",
+        "value": "36d122a0b5a302e3"
+      },
+      "targetType": "action"
+    },
+    {
+      "actId": "act-own-6",
+      "action": "ownership_acceptance",
+      "actorRole": "technical_support",
+      "at": "2026-11-22T15:16:00-05:00",
+      "evidenceIds": [
+        "b221734d0f6eced1"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "value",
+        "value": "b221734d0f6eced1"
+      },
+      "targetType": "action"
+    },
+    {
+      "actId": "act-tech",
+      "action": "technical_disposition_review",
+      "actorRole": "technical_support",
+      "at": "2026-11-24T10:00:00-05:00",
+      "evidenceIds": [
+        "qualification-conv-ecpd"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "null"
+      },
+      "targetType": "qualification"
+    },
+    {
+      "actId": "act-sat",
+      "action": "satisfaction_review",
+      "actorRole": "csm",
+      "at": "2026-11-24T10:05:00-05:00",
+      "evidenceIds": [
+        "qualification-conv-ecpd"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "null"
+      },
+      "targetType": "qualification"
+    },
+    {
+      "actId": "act-stake",
+      "action": "stakeholder_agreement",
+      "actorRole": "account_executive",
+      "at": "2026-11-24T10:10:00-05:00",
+      "evidenceIds": [
+        "qualification-conv-ecpd"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "null"
+      },
+      "targetType": "qualification"
+    },
+    {
+      "actId": "act-close",
+      "action": "closure",
+      "actorRole": "fictional_manager",
+      "at": "2026-11-24T16:00:00-05:00",
+      "evidenceIds": [
+        "qualification-conv-ecpd"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "null"
+      },
+      "targetType": "qualification"
+    },
+    {
+      "actId": "act-stand",
+      "action": "standing_determination",
+      "actorRole": "fictional_manager",
+      "at": "2026-11-25T15:00:00-05:00",
+      "evidenceIds": [
+        "qualification-conv-ecpd"
+      ],
+      "fictionalSimulation": true,
+      "correctsActId": {
+        "state": "null"
+      },
+      "targetId": {
+        "state": "null"
+      },
+      "targetType": "qualification"
+    }
+  ]
+}
