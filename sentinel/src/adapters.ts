@@ -24,10 +24,32 @@ export interface AdapterResponse {
   records: Record<string, unknown>
 }
 
+export interface AppliedGrant {
+  workspaceId: string
+  accountId: string
+}
+
 interface AdapterContext {
   workspaceId: string
   agencyId: string
   accountId?: string
+  grant?: AppliedGrant
+}
+
+const sealedGrants = new WeakSet<AppliedGrant>()
+
+export function sealAppliedIdentity(workspaceId: string, accountId: string): AppliedGrant {
+  const grant = { workspaceId, accountId }
+  sealedGrants.add(grant)
+  return grant
+}
+
+function grantedAccount(context: AdapterContext): string {
+  const grant = context.grant
+  if (!grant || !sealedGrants.has(grant)) return ""
+  if (grant.workspaceId !== context.workspaceId || grant.accountId.length === 0) return ""
+  if (context.accountId && context.accountId !== grant.accountId) return ""
+  return grant.accountId
 }
 
 interface AdapterLogEntry {
@@ -79,12 +101,13 @@ export function retrieveIdentity(root: string, context: AdapterContext): Adapter
 }
 
 export function retrieveCases(root: string, context: AdapterContext): AdapterResponse {
-  if (!context.accountId) return unread(context, "salesforce", "cases", "identity is not confirmed")
-  return readPrimary(root, context, "salesforce", "cases", "cases.json", (value) => normalizeCases(value, context.accountId || ""))
+  const accountId = grantedAccount(context)
+  if (!accountId) return unread(context, "salesforce", "cases", "identity is not confirmed")
+  return readPrimary(root, context, "salesforce", "cases", "cases.json", (value) => normalizeCases(value, accountId))
 }
 
 export function retrieveRelated(root: string, context: AdapterContext, keptIds: string[]): AdapterResponse {
-  if (!context.accountId) return unread(context, "salesforce", "related", "identity is not confirmed")
+  if (!grantedAccount(context)) return unread(context, "salesforce", "related", "identity is not confirmed")
   const response = unread(context, "salesforce", "related", "")
   response.validationFailures = []
   response.coverage = "complete"
@@ -112,12 +135,13 @@ export function retrieveRelated(root: string, context: AdapterContext, keptIds: 
 }
 
 export function retrieveIssues(root: string, context: AdapterContext): AdapterResponse {
-  if (!context.accountId) return unread(context, "jira", "issues", "identity is not confirmed")
-  return readPrimary(root, context, "jira", "issues", "jira.json", (value) => normalizeIssues(value, context.accountId || ""))
+  const accountId = grantedAccount(context)
+  if (!accountId) return unread(context, "jira", "issues", "identity is not confirmed")
+  return readPrimary(root, context, "jira", "issues", "jira.json", (value) => normalizeIssues(value, accountId))
 }
 
 export function retrieveLaterStatus(datasetId: string, context: AdapterContext): AdapterResponse {
-  if (!context.accountId) return unread(context, "salesforce", "later_status", "identity is not confirmed")
+  if (!grantedAccount(context)) return unread(context, "salesforce", "later_status", "identity is not confirmed")
   if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(datasetId)) return unread(context, "salesforce", "later_status", "dataset is not allowed")
   const root = path.resolve(__dirname, "..", "supplements")
   return readPrimary(root, context, "salesforce", "later_status", datasetId + ".json", (value) => {

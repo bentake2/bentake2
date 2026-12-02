@@ -11,7 +11,9 @@ import {
   retrieveIssues,
   retrieveLaterStatus,
   retrieveRelated,
+  sealAppliedIdentity,
   type AdapterResponse,
+  type AppliedGrant,
 } from "./adapters"
 import { ALLOWED, run, type RunResult } from "./engine"
 import {
@@ -344,17 +346,15 @@ export function attachProfile(root: string, workspaceId: string, profileId: stri
       }
       if (journal.events.some((event) => event.kind === "decision_recorded")) throw new Error("evidence profile is fixed after the first decision")
       if (journal.revision !== expectedRevision) throw new Error("revision conflict")
-      const packed = readFixtureFiles(path.resolve(__dirname, "..", "fixtures", profile.profileId))
-      packed.files["acts.json"] = { acts: [] }
-      const copied = JSON.stringify(packed.files["acts.json"])
-      if (copied !== "{\"acts\":[]}") throw new Error("prerecorded acts were not removed")
+      const loaded = initialRetrieval(profile.profileId, { workspaceId: id, agencyId: journal.agencyId })
       journal.fixtureId = profile.profileId
       pushEvent(journal, {
         kind: "source_snapshot",
         fixtureId: profile.profileId,
-        files: packed.files,
-        absent: packed.absent,
+        files: loaded.files,
+        absent: loaded.absent,
         requestId,
+        retrievals: loaded.retrievals,
       })
       const outRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-profile-"))
       const executed = executeSnapshot(journal, outRoot, id, "profile-" + id)
@@ -532,13 +532,14 @@ export function appendLaterEvidence(root: string, workspaceId: string, expectedR
       }
       if (journal.revision !== expectedRevision) throw new Error("revision conflict")
       const snapshot = latestSnapshot(journal)
-      const accountId = confirmedAccount(snapshot)
+      const accountId = accountFromSnapshot(snapshot, appliedIdentityTarget(journal))
       if (!accountId) throw new Error("later evidence waits for identity confirmation")
-      const later = retrieveLaterStatus(snapshot.fixtureId, { workspaceId: id, agencyId: journal.agencyId, accountId })
+      const later = retrieveLaterStatus(snapshot.fixtureId, { workspaceId: id, agencyId: journal.agencyId, accountId, grant: sealAppliedIdentity(id, accountId) })
       if (later.coverage === "unavailable") throw new Error("later evidence is unavailable")
       if (later.coverage === "failed") throw new Error(later.validationFailures.join(" ") || "later evidence failed")
       const incoming = later.records["later-status.json"]
-      const added = isRecord(incoming) && Array.isArray(incoming.updates) ? incoming.updates : []
+      const added = inScopeUpdates(snapshot, isRecord(incoming) && Array.isArray(incoming.updates) ? incoming.updates : [])
+      if (isRecord(incoming) && Array.isArray(incoming.updates) && incoming.updates.length > 0 && added.length === 0) throw new Error("later evidence is outside the confirmed agency")
       const current = snapshot.files["status.json"]
       const updates = isRecord(current) && Array.isArray(current.updates) ? current.updates.slice() : []
       const files: Record<string, unknown> = { ...snapshot.files, "status.json": { ...(isRecord(current) ? current : { updates: [] }), updates: updates.concat(added) } }
@@ -559,6 +560,69 @@ export function appendLaterEvidence(root: string, workspaceId: string, expectedR
   } catch (error) {
     return { ...empty, errors: [messageOf(error)] }
   }
+}
+
+export function readScopedEvidence(root: string, workspaceId: string, suppliedAccountId?: string): { ok: boolean; errors: string[]; recordIds: string[] } {
+  try {
+    const id = assertId(workspaceId)
+    const journal = loadExisting(workspaceFile(root, id), id)
+    if (!identityApplied(journal)) return { ok: false, errors: ["identity is not confirmed"], recordIds: [] }
+    const snapshot = latestSnapshot(journal)
+    const accountId = accountFromSnapshot(snapshot, appliedIdentityTarget(journal))
+    if (!accountId) return { ok: false, errors: ["identity is not confirmed"], recordIds: [] }
+    if (suppliedAccountId !== undefined && suppliedAccountId !== accountId) return { ok: false, errors: ["account is not the confirmed agency"], recordIds: [] }
+    const grant = sealAppliedIdentity(id, accountId)
+    const scoped = collectScoped(snapshot.fixtureId, { workspaceId: id, agencyId: journal.agencyId, accountId, grant }, messageIds(snapshot))
+    return { ok: true, errors: [], recordIds: scoped.retrievals.flatMap((item) => item.recordIds) }
+  } catch (error) {
+    return { ok: false, errors: [messageOf(error)], recordIds: [] }
+  }
+}
+
+export function recomputeAssessment(root: string, workspaceId: string): { ok: boolean; errors: string[]; assessment: string; concerns: unknown; responsibilities: unknown; operationalAssessment: unknown; closure: unknown; lifecycle: unknown } {
+  const empty = { ok: false, errors: [] as string[], assessment: "", concerns: null as unknown, responsibilities: null as unknown, operationalAssessment: null as unknown, closure: null as unknown, lifecycle: null as unknown }
+  try {
+    const id = assertId(workspaceId)
+    const journal = loadExisting(workspaceFile(root, id), id)
+    const executed = runPrepared(journal, fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-recompute-")), id, "recompute-" + id)
+    if (!executed.ok) return { ...empty, errors: executed.errors }
+    const assessmentPath = path.join(executed.outDir, "assessment.md")
+    const state = JSON.parse(fs.readFileSync(path.join(executed.outDir, "state.json"), "utf8")) as Record<string, unknown>
+    return {
+      ok: true,
+      errors: [],
+      assessment: fs.existsSync(assessmentPath) ? fs.readFileSync(assessmentPath, "utf8") : "",
+      concerns: state.concerns,
+      responsibilities: state.responsibilities,
+      operationalAssessment: state.operationalAssessment,
+      closure: state.closure,
+      lifecycle: state.lifecycle,
+    }
+  } catch (error) {
+    return { ...empty, errors: [messageOf(error)] }
+  }
+}
+
+export function evidenceVisibleAt(files: Record<string, unknown>, cutoff: string): string[] {
+  const cutoffMs = Date.parse(cutoff)
+  const ids: string[] = []
+  const visit = (rows: unknown, idKey: string) => {
+    if (!Array.isArray(rows)) return
+    for (const row of rows) {
+      if (!isRecord(row) || typeof row[idKey] !== "string" || typeof row.evidenceAvailableAt !== "string") continue
+      if (Date.parse(row.evidenceAvailableAt) <= cutoffMs) ids.push(row[idKey])
+    }
+  }
+  const conversation = files["conversation.json"]
+  if (isRecord(conversation)) visit(conversation.messages, "messageId")
+  visit(isRecord(files["cases.json"]) ? files["cases.json"].cases : [], "caseId")
+  visit(isRecord(files["jira.json"]) ? files["jira.json"].issues : [], "issueId")
+  visit(isRecord(files["tags.json"]) ? files["tags.json"].tags : [], "tagId")
+  visit(isRecord(files["status.json"]) ? files["status.json"].updates : [], "updateId")
+  visit(isRecord(files["duplicates.json"]) ? files["duplicates.json"].relationships : [], "relationshipId")
+  visit(isRecord(files["contributions.json"]) ? files["contributions.json"].contributions : [], "contributionId")
+  visit(isRecord(files["history.json"]) ? files["history.json"].records : [], "historyId")
+  return ids
 }
 
 export function resumeWorkspace(root: string, workspaceId: string, outRoot: string, runId?: string): WorkspaceResumeResult {
@@ -1181,7 +1245,7 @@ function assertOwnEvidence(root: string, workspaceId: string, snapshot: Snapshot
   const allowed = new Set<string>([handoffIdFor(conversationId), "qualification-" + conversationId])
   for (const evidenceId of request.evidenceIds.concat(request.targetId ? [request.targetId] : [])) {
     if (visible.indexOf(evidenceId) !== -1 || allowed.has(evidenceId)) continue
-    if (!identified && gated.indexOf(evidenceId) !== -1) throw new Error("act evidence is behind the identity gate")
+    if (!identified && (gated.indexOf(evidenceId) !== -1 || evidenceId.startsWith("SF-") || evidenceId.startsWith("JIRA-"))) throw new Error("act evidence is behind the identity gate")
     if (identified && /^[a-f0-9]{16}$/.test(evidenceId)) continue
     if (otherWorkspaceHas(root, workspaceId, evidenceId)) throw new Error("act evidence is outside this workspace")
     throw new Error("act evidence is invalid")
@@ -1347,7 +1411,8 @@ function scopedAfterIdentity(journal: Journal, snapshot: SnapshotEvent, request:
   if (judged.outcome !== "applied" || request.action !== "identity_confirmation" || !snapshot.retrievals || snapshot.files["cases.json"] || snapshot.files["jira.json"]) return executed
   const accountId = accountFromSnapshot(snapshot, request.targetId)
   if (!accountId) return executed
-  const scoped = collectScoped(snapshot.fixtureId, { workspaceId: id, agencyId: journal.agencyId, accountId }, messageIds(snapshot))
+  const grant = sealAppliedIdentity(id, accountId)
+  const scoped = collectScoped(snapshot.fixtureId, { workspaceId: id, agencyId: journal.agencyId, accountId, grant }, messageIds(snapshot))
   const files: Record<string, unknown> = { ...snapshot.files }
   for (const name of Object.keys(scoped.files)) files[name] = scoped.files[name]
   pushEvent(journal, {
@@ -1384,7 +1449,7 @@ function initialRetrieval(datasetId: string, context: { workspaceId: string; age
   }
 }
 
-function collectScoped(datasetId: string, context: { workspaceId: string; agencyId: string; accountId: string }, messages: string[]): { files: Record<string, unknown>; retrievals: RetrievalRecord[] } {
+function collectScoped(datasetId: string, context: { workspaceId: string; agencyId: string; accountId: string; grant: AppliedGrant }, messages: string[]): { files: Record<string, unknown>; retrievals: RetrievalRecord[] } {
   const root = datasetDirectory(datasetId)
   const cases = retrieveCases(root, context)
   const issues = retrieveIssues(root, context)
@@ -1467,12 +1532,20 @@ function accountFromSnapshot(snapshot: SnapshotEvent, targetId: string | null): 
   return candidate.provisionalAccountId.value
 }
 
-function confirmedAccount(snapshot: SnapshotEvent): string {
-  const identity = snapshot.files["identity.json"]
-  if (!isRecord(identity) || !Array.isArray(identity.candidates)) return ""
-  const candidate = identity.candidates.filter((item) => isRecord(item))[0]
-  if (!isRecord(candidate) || !isRecord(candidate.provisionalAccountId) || candidate.provisionalAccountId.state !== "value" || typeof candidate.provisionalAccountId.value !== "string") return ""
-  return candidate.provisionalAccountId.value
+function appliedIdentityTarget(journal: Journal): string {
+  const applied = journal.events.filter((event): event is DecisionEvent => event.kind === "decision_recorded" && event.action === "identity_confirmation" && event.outcome === "applied" && event.replay)
+  const event = applied[applied.length - 1]
+  return event && event.targetId ? event.targetId : ""
+}
+
+function inScopeUpdates(snapshot: SnapshotEvent, updates: unknown[]): unknown[] {
+  const kept = new Set(messageIds(snapshot).concat(rowIds(snapshot.files["cases.json"], "cases", "caseId"), rowIds(snapshot.files["jira.json"], "issues", "issueId")))
+  return updates.filter((row) => isRecord(row) && typeof row.targetId === "string" && kept.has(row.targetId))
+}
+
+function rowIds(file: unknown, key: string, idKey: string): string[] {
+  if (!isRecord(file) || !Array.isArray(file[key])) return []
+  return file[key].filter((row) => isRecord(row) && typeof row[idKey] === "string").map((row) => (row as Record<string, string>)[idKey])
 }
 
 function messageIds(snapshot: SnapshotEvent): string[] {

@@ -1,0 +1,15 @@
+{
+  "fictional": true,
+  "updates": [
+    {
+      "updateId": "status-later-blocked",
+      "targetType": "case",
+      "targetId": "SF-ECPD-01",
+      "eventAt": "2026-11-26T12:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-26T12:00:00-05:00",
+      "statement": "A later fictional status on the blocked path. It does not apply a refused closure.",
+      "deliveryDate": { "state": "null" },
+      "authorRole": "technical_support"
+    }
+  ]
+}

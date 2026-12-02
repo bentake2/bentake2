@@ -357,7 +357,8 @@ function handle(req, res) {
         sendJson(res, statusFor(appended), { ok: false, errors: appended.errors, revision: appended.revision })
         return
       }
-      sendJson(res, 200, packWorkspace(appended, appended.workspaceId))
+      const packed = packWorkspace(appended, appended.workspaceId)
+      sendJson(res, 200, { ...packed, idempotent: appended.idempotent === true, revision: appended.revision || packed.revision })
     })
     return
   }
