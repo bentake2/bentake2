@@ -15,6 +15,7 @@
   const lifecycle = document.querySelector("#lifecycle")
   const stage = document.querySelector("#stage")
   const profileBox = document.querySelector("#profile-box")
+  const sources = document.querySelector("#sources")
   const handoffNote = document.querySelector("#handoff-note")
   const activities = document.querySelector("#activities")
   const decisions = document.querySelector("#decisions")
@@ -276,7 +277,7 @@
       const row = el("article", "workspace-row")
       const copy = el("div")
       const title = item.mode === "coordination"
-        ? (agencyTitles[item.agencyId] || item.agencyId) + (item.fixtureId && item.fixtureId !== "preliminary" ? " — profile " + item.fixtureId : " — preliminary coordination")
+        ? (agencyTitles[item.agencyId] || item.agencyId) + (item.fixtureId && item.fixtureId !== "preliminary" ? " — dataset " + item.fixtureId : " — preliminary coordination")
         : (scenarioTitles[item.fixtureId] || item.fixtureId)
       copy.appendChild(el("strong", "", title || item.workspaceId))
       copy.appendChild(el("p", "muted", item.available
@@ -354,13 +355,14 @@
         option.value = item.profileId
         select.appendChild(option)
       })
-      const button = el("button", "", "Use fictional evidence profile")
+      const button = el("button", "", "Use fictional source dataset")
       button.type = "button"
       button.addEventListener("click", function () { attachSelectedProfile(body.revision, select.value) })
-      profileBox.appendChild(el("p", "control-note", "The profile must match this workspace's agency candidate. Selecting it does not confirm identity and does not copy prerecorded lifecycle acts."))
+      profileBox.appendChild(el("p", "control-note", "This selects a fictional dataset. It does not confirm identity, and it does not retrieve Salesforce cases or Jira issues."))
       profileBox.appendChild(select)
       profileBox.appendChild(button)
     }
+    renderSources(body.sources)
     handoffNote.replaceChildren()
     if (payload && payload.files && payload.files["urgent-handoff.md"]) {
       const accepted = (body.decisions || []).some(function (item) {
@@ -444,20 +446,43 @@
     return wrap
   }
 
-  function attachSelectedProfile(revision, profileId) {
-    showBanner("Attaching the fictional evidence profile. This does not confirm identity.")
-    return fetch("/api/profiles", {
+  function renderSources(rows) {
+    sources.replaceChildren()
+    ;(rows || []).forEach(function (item) {
+      const card = el("article", "activity")
+      card.appendChild(el("h3", "", item.source))
+      card.appendChild(el("p", "", item.availability))
+      const count = item.coverage === "empty"
+        ? "Records: 0. This is a confirmed empty result."
+        : item.coverage === "unavailable" || item.coverage === "failed"
+          ? "No record count. This is not a confirmed empty result."
+          : item.recordCount === null
+            ? "Not retrieved. This is not zero records."
+            : "Records: " + item.recordCount
+      card.appendChild(el("p", "muted", "Coverage: " + item.coverage + ". " + count))
+      if (item.excludedCount) card.appendChild(el("p", "", "Excluded records: " + item.excludedCount + ". Identifiers from outside this agency are not shown."))
+      if (item.snapshotId) card.appendChild(el("p", "muted", "Snapshot " + item.snapshotId))
+      if (item.missing && item.missing.length) card.appendChild(el("p", "", "Missing: " + item.missing.join(", ")))
+      if (item.errors && item.errors.length) card.appendChild(el("p", "refused", item.errors.join(" ")))
+      if (item.evidenceRefs && item.evidenceRefs.length) card.appendChild(el("p", "", "Evidence: " + item.evidenceRefs.join(", ")))
+      sources.appendChild(card)
+    })
+  }
+
+  function attachSelectedProfile(revision, datasetId) {
+    showBanner("Selecting the fictional source dataset. This does not confirm identity.")
+    return fetch("/api/sources", {
       method: "POST",
       headers: authHeaders(),
       body: JSON.stringify({
         workspaceId: payload.workspaceId,
         expectedRevision: revision,
-        profileId: profileId,
+        datasetId: datasetId,
         requestId: requestId(),
       }),
     }).then(function (response) { return response.json() }).then(function (body) {
       if (!body.ok) {
-        showBanner("The profile was not attached. " + (body.errors || []).join(" "))
+        showBanner("The dataset was not selected. " + (body.errors || []).join(" "))
         return
       }
       applyWorkspace(body, true)

@@ -1,6 +1,6 @@
 import { assertNodeVersion, installOfflineGuard } from "./guard"
 import { run } from "./engine"
-import { attachProfile, defaultWorkspaceRoot, resumeWorkspace, saveSnapshot, submitAct } from "./workspace"
+import { appendLaterEvidence, attachProfile, configureSources, defaultWorkspaceRoot, previewActivities, resumeWorkspace, saveSnapshot, submitAct } from "./workspace"
 
 function arg(name: string): string {
   const index = process.argv.indexOf(name)
@@ -23,6 +23,36 @@ function main(): void {
   const workspace = present("--workspace") ? arg("--workspace") : ""
   const root = present("--workspace-root") ? arg("--workspace-root") : defaultWorkspaceRoot()
   if (!fixture && !workspace) throw new Error("missing --fixture or --workspace")
+  if (present("--inspect") && workspace) {
+    const preview = previewActivities(root, workspace)
+    if (!preview.ok || !preview.state) {
+      for (const error of preview.errors) process.stderr.write(error + "\n")
+      process.exit(1)
+    }
+    const state = preview.state
+    process.stdout.write(JSON.stringify({
+      ok: true,
+      revision: preview.revision,
+      stoppingPoint: state.stoppingPoint,
+      operationalAssessment: state.operationalAssessment,
+      closure: state.closure,
+      lifecycle: state.lifecycle,
+      concerns: state.concerns,
+      responsibilities: state.responsibilities,
+      coverage: preview.sources,
+    }) + "\n")
+    return
+  }
+  if (present("--dataset")) {
+    const configured = configureSources(root, workspace, arg("--dataset"), arg("--dataset-revision"), arg("--dataset-request"))
+    writeResult(configured)
+    return
+  }
+  if (present("--later-evidence")) {
+    const appended = appendLaterEvidence(root, workspace, arg("--later-revision"), arg("--later-request"))
+    writeResult(appended)
+    return
+  }
   if (present("--profile")) {
     const attached = attachProfile(root, workspace, arg("--profile"), arg("--profile-revision"), arg("--profile-request"))
     writeResult(attached)

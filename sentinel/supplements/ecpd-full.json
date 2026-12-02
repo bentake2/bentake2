@@ -1,0 +1,15 @@
+{
+  "fictional": true,
+  "updates": [
+    {
+      "updateId": "status-later-fictional",
+      "targetType": "case",
+      "targetId": "SF-ECPD-01",
+      "eventAt": "2026-11-26T12:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-26T12:00:00-05:00",
+      "statement": "A later fictional status. It does not rewrite an earlier report cutoff.",
+      "deliveryDate": { "state": "null" },
+      "authorRole": "technical_support"
+    }
+  ]
+}

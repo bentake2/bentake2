@@ -7,7 +7,7 @@ const path = require("path")
 const crypto = require("crypto")
 const { assertNodeVersion } = require("../dist/guard.js")
 const { run } = require("../dist/engine.js")
-const { AGENCIES, attachProfile, createWorkspace, listWorkspaceSummaries, loadProfiles, previewActivities, resumeWorkspace, saveNewSnapshot, submitAct } = require("../dist/workspace.js")
+const { AGENCIES, appendLaterEvidence, attachProfile, configureSources, createWorkspace, listWorkspaceSummaries, loadProfiles, previewActivities, resumeWorkspace, saveNewSnapshot, submitAct } = require("../dist/workspace.js")
 
 const CSRF = crypto.randomBytes(32).toString("hex")
 
@@ -336,6 +336,29 @@ function handle(req, res) {
       sendJson(res, outcome.status, outcome.body)
     }).catch((error) => {
       if (!res.headersSent) sendJson(res, error.status || 400, { ok: false, errors: [error.message || "request rejected"] })
+    })
+    return
+  }
+  if (req.method === "POST" && pathname === "/api/sources") {
+    readExact(req, res, ["workspaceId", "expectedRevision", "datasetId", "requestId"], [], (body) => {
+      const configured = configureSources(WORKSPACES, body.workspaceId, body.datasetId, body.expectedRevision, body.requestId)
+      if (!configured.ok || !configured.outDir) {
+        sendJson(res, statusFor(configured), { ok: false, errors: configured.errors, revision: configured.revision })
+        return
+      }
+      sendJson(res, 200, packWorkspace(configured, configured.workspaceId))
+    })
+    return
+  }
+  if (req.method === "POST" && pathname === "/api/evidence") {
+    readExact(req, res, ["workspaceId", "expectedRevision", "requestId"], [], (body) => {
+      const appended = appendLaterEvidence(WORKSPACES, body.workspaceId, body.expectedRevision, body.requestId)
+      if (!appended.ok || !appended.outDir) {
+        sendJson(res, statusFor(appended), { ok: false, errors: appended.errors, revision: appended.revision })
+        return
+      }
+      const packed = packWorkspace(appended, appended.workspaceId)
+      sendJson(res, 200, { ...packed, idempotent: appended.idempotent === true, revision: appended.revision || packed.revision })
     })
     return
   }
