@@ -3,12 +3,16 @@
   const scenarioSelect = document.querySelector("#scenario")
   const runButton = document.querySelector("#run")
   const resumeButton = document.querySelector("#resume")
+  const directoryBack = document.querySelector("#directory-back")
+  const directory = document.querySelector("#directory")
+  const workspaceList = document.querySelector("#workspace-list")
   const nav = document.querySelector("#nav")
   const main = document.querySelector("#main")
   const banner = document.querySelector("#banner")
   const runMeta = document.querySelector("#run-meta")
   let payload = null
   let sectionId = "overview"
+  let scenarioTitles = {}
 
   function el(tag, className, text) {
     return view.create(document, tag, className, text)
@@ -227,6 +231,82 @@
     return column
   }
 
+  function showDirectory() {
+    directory.hidden = false
+    main.hidden = true
+    directoryBack.hidden = true
+    runMeta.textContent = "Workspace directory"
+  }
+
+  function showWorkspace() {
+    directory.hidden = true
+    main.hidden = false
+    directoryBack.hidden = false
+  }
+
+  function renderDirectory(ids) {
+    workspaceList.replaceChildren()
+    const count = ids.length === 1 ? "1 workspace in this directory." : ids.length + " workspaces in this directory."
+    workspaceList.appendChild(el("p", "", count))
+    if (ids.length === 0) {
+      workspaceList.appendChild(el("p", "empty", "No saved workspaces yet. Run a fictional scenario to create one."))
+      return
+    }
+    for (const id of ids) {
+      const row = el("article", "workspace-row")
+      const copy = el("div")
+      copy.appendChild(el("strong", "", scenarioTitles[id] || id))
+      copy.appendChild(el("p", "muted", id + " · separate local fictional file · recomputed on open"))
+      const open = el("button", "", "Open")
+      open.type = "button"
+      open.addEventListener("click", function () {
+        scenarioSelect.value = id
+        openWorkspace(id)
+      })
+      row.appendChild(copy)
+      row.appendChild(open)
+      workspaceList.appendChild(row)
+    }
+  }
+
+  function loadWorkspaces() {
+    return fetch("/api/workspaces").then(function (response) {
+      return response.json()
+    }).then(function (body) {
+      renderDirectory(body.workspaces || [])
+    })
+  }
+
+  function applyWorkspace(body, opened) {
+    payload = body
+    const summary = view.summarize(body)
+    showBanner(opened
+      ? "Opened " + body.scenarioId + " from the workspace directory and recomputed by the engine. Gate 2 remains open."
+      : "Resumed from the local fictional workspace and recomputed by the engine. Gate 2 remains open.")
+    runMeta.textContent = body.scenarioId + " · " + body.runId + " · " + body.stoppingPoint
+    showWorkspace()
+    renderNav()
+    renderMain(summary)
+  }
+
+  function openWorkspace(id) {
+    showBanner("Opening " + id + ". The engine is recomputing this workspace.")
+    return fetch("/api/resume", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ workspaceId: id }),
+    }).then(function (response) {
+      return response.json()
+    }).then(function (body) {
+      if (!body.ok) {
+        showBanner("The engine rejected this workspace. " + (body.errors || []).join(" "))
+        showDirectory()
+        return
+      }
+      applyWorkspace(body, true)
+    })
+  }
+
   function renderMain(summary) {
     main.replaceChildren()
     if (!payload) {
@@ -243,7 +323,9 @@
       return response.json()
     }).then(function (body) {
       scenarioSelect.replaceChildren()
+      scenarioTitles = {}
       for (const scenario of body.scenarios) {
+        scenarioTitles[scenario.id] = scenario.title
         const option = el("option", "", scenario.title)
         option.value = scenario.id
         scenarioSelect.appendChild(option)
@@ -268,12 +350,7 @@
         renderMain()
         return
       }
-      payload = body
-      const summary = view.summarize(body)
-      showBanner("Resumed from the local fictional workspace and recomputed by the engine. Gate 2 remains open.")
-      runMeta.textContent = body.scenarioId + " · " + body.runId + " · " + body.stoppingPoint
-      renderNav()
-      renderMain(summary)
+      applyWorkspace(body, false)
     }).catch(function () {
       showBanner("The local server did not return a resumed workspace.")
     }).then(function () {
@@ -298,12 +375,10 @@
         renderMain()
         return
       }
-      payload = body
-      const summary = view.summarize(body)
-      showBanner(summary.banner || "Fictional data. This run is a simulation. Gate 2 remains open.")
-      runMeta.textContent = body.scenarioId + " · " + body.runId + " · " + body.stoppingPoint
-      renderNav()
-      renderMain(summary)
+      payload = null
+      showBanner("Saved " + body.scenarioId + " as its own local fictional workspace. Open it from the directory. This file is not a production ledger or an archive.")
+      runMeta.textContent = "Workspace directory"
+      return loadWorkspaces().then(function () { showDirectory() })
     }).catch(function () {
       showBanner("The local server did not return a run.")
     }).then(function () {
@@ -311,9 +386,16 @@
     })
   })
 
+  directoryBack.addEventListener("click", function () {
+    showDirectory()
+    loadWorkspaces().catch(function () {
+      showBanner("The workspace directory could not be loaded from the local server.")
+    })
+  })
+
   renderNav()
-  renderMain()
-  loadScenarios().catch(function () {
+  showDirectory()
+  loadScenarios().then(loadWorkspaces).catch(function () {
     showBanner("The scenario list could not be loaded from the local server.")
   })
 })()

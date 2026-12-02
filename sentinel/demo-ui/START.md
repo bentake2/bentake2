@@ -62,9 +62,9 @@ In a browser on the same computer, open:
 http://127.0.0.1:4710/
 ```
 
-Choose a scenario, then click **Run Sentinel Playbook**. The button runs the fictional fixture and saves a local workspace under `sentinel\workspaces`. It does not create a live approval.
+Choose a scenario, then click **Run Sentinel Playbook**. The button saves that fictional fixture as its own workspace in the directory. Click **Open** on a row to recompute it. **Workspace directory** returns to the list. Neither button creates a live approval.
 
-Stop the server with `Ctrl+C`, start `npm run demo` again, choose the same scenario, and click **Resume saved workspace**. Resume recomputes the result from the saved file. The file is not a production ledger or an archive.
+Stop the server with `Ctrl+C` and start `npm run demo` again. The directory still lists each saved workspace. Open one, return to the directory, and open another. Each file keeps its own result. The files under `sentinel\workspaces` are not a production ledger or an archive.
 
 The three restoration scenarios are:
 

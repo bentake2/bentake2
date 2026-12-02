@@ -34,9 +34,15 @@
         </label>
         <button id="run" type="button">Run Sentinel Playbook</button>
         <button id="resume" type="button">Resume saved workspace</button>
-        <p class="control-note">Run reads the selected fictional fixture and saves a local workspace. Resume reloads that file and asks the engine to recompute. Neither button creates a live approval. The saved file is not a production ledger or an archive.</p>
+        <button id="directory-back" type="button" hidden>Workspace directory</button>
+        <p class="control-note">Run saves the selected fictional fixture as its own workspace in the directory below. Open recomputes that workspace. Neither button creates a live approval. The saved file is not a production ledger or an archive.</p>
       </section>
-      <main id="main"></main>
+      <section id="directory" class="panel directory">
+        <h2>Workspace directory</h2>
+        <p class="muted">Each escalation keeps its own local fictional file. Opening one does not open the other. These files are not a production ledger or an archive.</p>
+        <div id="workspace-list"></div>
+      </section>
+      <main id="main" hidden></main>
     </div>
   </div>
   <script src="/view.js"></script>
