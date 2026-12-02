@@ -2,10 +2,27 @@ import { randomBytes } from "crypto"
 import * as fs from "fs"
 import * as os from "os"
 import * as path from "path"
-import { run, type RunResult } from "./engine"
+import { ALLOWED, run, type RunResult } from "./engine"
+import {
+  allocateFictionalTime,
+  describeActivities,
+  gatedFile,
+  handoffIdFor,
+  loadProfiles,
+  orderByTimeAndId,
+  ownerProposal,
+  POLICY_VERSION,
+  profileFor,
+  REQUEST_PATTERN,
+  type Activity,
+  type ClockFace,
+  type StoredDecision,
+} from "./lifecycle"
 import { tripwire } from "./text"
 
-export const WORKSPACE_SCHEMA = "sentinel.workspace.v0.2.p1"
+export const WORKSPACE_SCHEMA_P1 = "sentinel.workspace.v0.2.p1"
+export const WORKSPACE_SCHEMA = "sentinel.workspace.v0.2.p2"
+export { loadProfiles, POLICY_VERSION }
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/
 const EVENT_PATTERN = /^evt-[a-f0-9]{16}$/
@@ -54,6 +71,50 @@ export interface WorkspaceResumeResult extends RunResult {
   reportSnapshots: number
 }
 
+export interface ActRequest {
+  expectedRevision: string
+  requestId: string
+  action: string
+  actorRole: string
+  evidenceIds: string[]
+  targetType: string
+  targetId: string | null
+  satisfactionOutcome?: string
+}
+
+export interface ActResult extends WorkspaceResumeResult {
+  actId: string
+  outcome: "" | "applied" | "refused"
+  refusalReason: string
+  requestId: string
+  fictionalAt: string
+  receivedAt: string
+  idempotent: boolean
+}
+
+export interface ActivityPreview {
+  ok: boolean
+  errors: string[]
+  workspaceId: string
+  revision: string
+  profileReady: boolean
+  handoffGenerated: boolean
+  activities: Activity[]
+  decisions: Array<{
+    actId: string
+    requestId: string
+    action: string
+    actorRole: string
+    at: string
+    receivedAt: string
+    outcome: "applied" | "refused"
+    refusalReason: string
+    replay: boolean
+  }>
+  state: Record<string, unknown> | null
+  files: Record<string, string>
+}
+
 export interface WorkspaceSummary {
   workspaceId: string
   agencyId: string
@@ -77,6 +138,30 @@ interface SnapshotEvent {
   fixtureId: string
   files: Record<string, unknown>
   absent: string[]
+  requestId?: string
+}
+
+interface DecisionEvent {
+  eventId: string
+  seq: number
+  kind: "decision_recorded"
+  actId: string
+  requestId: string
+  action: string
+  actorRole: string
+  at: string
+  evidenceIds: string[]
+  targetType: string
+  targetId: string | null
+  satisfactionOutcome?: string
+  fictionalSimulation: true
+  expectedRevision: string
+  policyVersion: string
+  receivedAt: string
+  outcome: "applied" | "refused"
+  refusalReason: string
+  replay: boolean
+  derived: true
 }
 
 interface ReportEvent {
@@ -98,7 +183,7 @@ interface ResumeEvent {
   derived: true
 }
 
-type JournalEvent = SnapshotEvent | ReportEvent | ResumeEvent
+type JournalEvent = SnapshotEvent | ReportEvent | ResumeEvent | DecisionEvent
 
 interface Journal {
   schema: string
@@ -197,6 +282,152 @@ export function createWorkspace(root: string, agencyId: string): WorkspaceResume
   }
 }
 
+export function attachProfile(root: string, workspaceId: string, profileId: string, expectedRevision: string, requestId: string): WorkspaceResumeResult {
+  const empty = rejected(workspaceId, "", profileId, "coordination")
+  try {
+    const id = assertId(workspaceId)
+    const profile = profileFor(profileId)
+    if (!profile) return { ...empty, errors: ["evidence profile is not allowed"] }
+    if (!REQUEST_PATTERN.test(requestId)) return { ...empty, errors: ["request id is invalid"] }
+    const file = workspaceFile(root, id)
+    return withLock(file, () => {
+      const journal = loadExisting(file, id)
+      if (journal.mode !== "coordination") throw new Error("scenario demonstrations do not take an evidence profile")
+      if (journal.agencyId !== profile.agencyId) throw new Error("evidence profile does not match the agency candidate")
+      const existing = journal.events.filter((event) => event.kind === "source_snapshot" && event.requestId === requestId)[0]
+      if (existing && existing.kind === "source_snapshot") {
+        const outRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-profile-"))
+        const executed = runPrepared(journal, outRoot, id, "profile-" + id)
+        return { ...present(executed, journal, false), idempotent: true } as WorkspaceResumeResult
+      }
+      if (journal.events.some((event) => event.kind === "decision_recorded")) throw new Error("evidence profile is fixed after the first decision")
+      if (journal.revision !== expectedRevision) throw new Error("revision conflict")
+      const packed = readFixtureFiles(path.resolve(__dirname, "..", "fixtures", profile.profileId))
+      packed.files["acts.json"] = { acts: [] }
+      const copied = JSON.stringify(packed.files["acts.json"])
+      if (copied !== "{\"acts\":[]}") throw new Error("prerecorded acts were not removed")
+      journal.fixtureId = profile.profileId
+      pushEvent(journal, {
+        kind: "source_snapshot",
+        fixtureId: profile.profileId,
+        files: packed.files,
+        absent: packed.absent,
+        requestId,
+      })
+      const outRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-profile-"))
+      const executed = executeSnapshot(journal, outRoot, id, "profile-" + id)
+      if (!executed.ok) return { ...empty, ...executed, workspaceId: id }
+      const saved = commit(file, journal)
+      return present(executed, saved, false)
+    })
+  } catch (error) {
+    return { ...empty, errors: [messageOf(error)] }
+  }
+}
+
+export function submitAct(root: string, workspaceId: string, request: ActRequest): ActResult {
+  const empty = actRejected(workspaceId, request.requestId)
+  try {
+    validateActRequest(request)
+    const id = assertId(workspaceId)
+    const file = workspaceFile(root, id)
+    return withLock(file, () => {
+      const journal = loadExisting(file, id)
+      if (journal.mode !== "coordination") throw new Error("scenario demonstrations do not accept new acts")
+      const duplicate = journal.events.filter((event): event is DecisionEvent => event.kind === "decision_recorded" && event.requestId === request.requestId)[0]
+      if (duplicate) {
+        if (!sameRequest(duplicate, request)) throw new Error("request id was already used")
+        const outRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-act-"))
+        const executed = runPrepared(journal, outRoot, id, "act-replay-" + duplicate.actId)
+        if (!executed.ok) return { ...empty, ...executed, outcome: "refused", refusalReason: executed.errors.join(" "), actId: duplicate.actId, fictionalAt: duplicate.at, receivedAt: duplicate.receivedAt, idempotent: true }
+        return { ...present(executed, journal, true), outcome: duplicate.outcome, refusalReason: duplicate.refusalReason, actId: duplicate.actId, requestId: request.requestId, fictionalAt: duplicate.at, receivedAt: duplicate.receivedAt, idempotent: true }
+      }
+      if (journal.revision !== request.expectedRevision) throw new Error("revision conflict")
+      const snapshot = latestSnapshot(journal)
+      if (snapshot.fixtureId === "preliminary") throw new Error("evidence profile is required")
+      assertOwnEvidence(root, id, snapshot, request, identityApplied(journal) || request.action === "identity_confirmation")
+      const clock = clockFace(snapshot)
+      const evidenceAt = evidenceReady(snapshot, request.evidenceIds, identityApplied(journal) && request.action !== "identity_confirmation")
+      const at = allocateFictionalTime(request.action, clock, storedDecisions(journal), evidenceAt)
+      const actId = nextActId(journal)
+      const act = replayAct(actId, request, at)
+      const outRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-act-"))
+      const executed = runPrepared(journal, outRoot, id, "act-" + actId, [act])
+      const judged = judgeAct(executed, actId, request.action)
+      const receivedAt = new Date().toISOString()
+      pushEvent(journal, {
+        kind: "decision_recorded",
+        actId,
+        requestId: request.requestId,
+        action: request.action,
+        actorRole: request.actorRole,
+        at,
+        evidenceIds: request.evidenceIds.slice(),
+        targetType: request.targetType,
+        targetId: request.targetId,
+        satisfactionOutcome: request.satisfactionOutcome,
+        fictionalSimulation: true,
+        expectedRevision: request.expectedRevision,
+        policyVersion: POLICY_VERSION,
+        receivedAt,
+        outcome: judged.outcome,
+        refusalReason: judged.reason,
+        replay: judged.replay,
+        derived: true,
+      })
+      appendReport(journal, executed)
+      const saved = commit(file, journal)
+      if (!executed.ok) {
+        return { ...empty, ...executed, workspaceId: id, revision: saved.revision, outcome: "refused", refusalReason: judged.reason, actId, requestId: request.requestId, fictionalAt: at, receivedAt, idempotent: false }
+      }
+      return { ...present(executed, saved, true), outcome: judged.outcome, refusalReason: judged.reason, actId, requestId: request.requestId, fictionalAt: at, receivedAt, idempotent: false }
+    })
+  } catch (error) {
+    return { ...empty, errors: [messageOf(error)] }
+  }
+}
+
+export function previewActivities(root: string, workspaceId: string): ActivityPreview {
+  const empty: ActivityPreview = {
+    ok: false,
+    errors: [],
+    workspaceId,
+    revision: "",
+    profileReady: false,
+    handoffGenerated: false,
+    activities: [],
+    decisions: [],
+    state: null,
+    files: {},
+  }
+  try {
+    const id = assertId(workspaceId)
+    const file = workspaceFile(root, id)
+    const journal = loadExisting(file, id)
+    const snapshot = latestSnapshot(journal)
+    const outRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-preview-"))
+    const executed = runPrepared(journal, outRoot, id, "preview-" + id)
+    if (!executed.ok) return { ...empty, errors: executed.errors, revision: journal.revision }
+    const reports = historicalReports(executed.outDir, executed.files)
+    const state = JSON.parse(fs.readFileSync(path.join(executed.outDir, "state.json"), "utf8")) as Record<string, unknown>
+    const built = activityView(journal, snapshot, reports, state)
+    return {
+      ok: true,
+      errors: [],
+      workspaceId: id,
+      revision: journal.revision,
+      profileReady: snapshot.fixtureId !== "preliminary",
+      handoffGenerated: built.handoffGenerated,
+      activities: built.activities,
+      decisions: decisionViews(journal),
+      state: publicState(state, identityApplied(journal)),
+      files: publicReports(reports, identityApplied(journal)),
+      }
+  } catch (error) {
+    return { ...empty, errors: [messageOf(error)] }
+  }
+}
+
 export function resumeWorkspace(root: string, workspaceId: string, outRoot: string, runId?: string): WorkspaceResumeResult {
   const empty = rejected(workspaceId, "", "", "")
   try {
@@ -287,20 +518,29 @@ function rejected(workspaceId: string, agencyId: string, fixtureId: string, mode
   }
 }
 
-function executeSnapshot(journal: Journal, outRoot: string, id: string, runId: string): RunResult {
+function runPrepared(journal: Journal, outRoot: string, id: string, runId: string, extraActs: ReplayAct[] = []): RunResult {
   const snapshot = latestSnapshot(journal)
+  const prepared = engineView(journal, snapshot, extraActs)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-workspace-"))
-  materialize(dir, snapshot.files, snapshot.absent)
-  const result = run({ fixtureDir: dir, outRoot, runId })
-  if (!result.ok) return result
+  materialize(dir, prepared.files, prepared.absent)
+  return run({ fixtureDir: dir, outRoot, runId })
+}
+
+function appendReport(journal: Journal, result: RunResult): void {
+  if (!result.ok) return
   pushEvent(journal, {
     kind: "report_snapshot",
     derived: true,
     authoritative: false,
     runId: result.runId,
-    cutoffs: cutoffsOf(snapshot),
+    cutoffs: cutoffsOf(latestSnapshot(journal)),
     files: historicalReports(result.outDir, result.files),
   })
+}
+
+function executeSnapshot(journal: Journal, outRoot: string, id: string, runId: string, extraActs: ReplayAct[] = []): RunResult {
+  const result = runPrepared(journal, outRoot, id, runId, extraActs)
+  appendReport(journal, result)
   return result
 }
 
@@ -526,7 +766,7 @@ function parseJournal(raw: string): Journal {
   tripwire(parsed)
   rejectForbidden(parsed)
   if (!isRecord(parsed)) throw new Error("workspace is malformed")
-  if (parsed.schema !== WORKSPACE_SCHEMA) throw new Error("workspace schema is invalid")
+  if (parsed.schema !== WORKSPACE_SCHEMA_P1 && parsed.schema !== WORKSPACE_SCHEMA) throw new Error("workspace schema is invalid")
   if (parsed.fictional !== true) throw new Error("workspace is not fictional")
   if (parsed.recordClass !== "local_fictional") throw new Error("workspace record class is invalid")
   if (parsed.archive !== false) throw new Error("workspace is not an archive")
@@ -541,8 +781,12 @@ function parseJournal(raw: string): Journal {
   if (!Array.isArray(parsed.events)) throw new Error("workspace events are missing")
   const seen: string[] = []
   const events = parsed.events.map((event, index) => parseEvent(event, index + 1, seen))
+  const actIds = events.filter((event) => event.kind === "decision_recorded").map((event) => event.actId)
+  if (new Set(actIds).size !== actIds.length) throw new Error("duplicate workspace event")
+  const requestIds = events.filter((event) => event.kind === "decision_recorded").map((event) => event.requestId)
+  if (new Set(requestIds).size !== requestIds.length) throw new Error("duplicate workspace event")
   return {
-    schema: WORKSPACE_SCHEMA,
+    schema: parsed.schema === WORKSPACE_SCHEMA_P1 ? WORKSPACE_SCHEMA_P1 : WORKSPACE_SCHEMA,
     fictional: true,
     recordClass: "local_fictional",
     archive: false,
@@ -572,7 +816,12 @@ function parseEvent(value: unknown, expectedSeq: number, seen: string[]): Journa
       return item
     })
     rejectForbidden(value.files)
-    return { eventId: value.eventId, seq: expectedSeq, kind: "source_snapshot", fixtureId: value.fixtureId, files: value.files, absent }
+    const requestId = typeof value.requestId === "string" ? value.requestId : ""
+    if (requestId && !REQUEST_PATTERN.test(requestId)) throw new Error("workspace event is invalid")
+    return { eventId: value.eventId, seq: expectedSeq, kind: "source_snapshot", fixtureId: value.fixtureId, files: value.files, absent, requestId: requestId || undefined }
+  }
+  if (value.kind === "decision_recorded") {
+    return parseDecision(value, expectedSeq)
   }
   if (value.kind === "report_snapshot" && value.derived === true && value.authoritative === false && typeof value.runId === "string" && isRecord(value.cutoffs) && isRecord(value.files)) {
     return {
@@ -595,6 +844,369 @@ function parseEvent(value: unknown, expectedSeq: number, seen: string[]): Journa
     return { eventId: value.eventId, seq: expectedSeq, kind: "resume_recorded", runId: value.runId, derived: true }
   }
   throw new Error("workspace event is invalid")
+}
+
+interface ReplayAct {
+  actId: string
+  action: string
+  actorRole: string
+  at: string
+  evidenceIds: string[]
+  fictionalSimulation: true
+  correctsActId: { state: "null" }
+  targetId: { state: "null" } | { state: "value"; value: string }
+  targetType: string
+  satisfactionOutcome?: string
+}
+
+function parseDecision(value: Record<string, unknown>, seq: number): DecisionEvent {
+  if (value.fictionalSimulation !== true || value.derived !== true) throw new Error("workspace event is invalid")
+  if (typeof value.actId !== "string" || typeof value.requestId !== "string" || !REQUEST_PATTERN.test(value.requestId)) throw new Error("workspace event is invalid")
+  if (typeof value.action !== "string" || typeof value.actorRole !== "string" || typeof value.at !== "string" || !STAMP.test(value.at)) throw new Error("workspace event is invalid")
+  if (!Array.isArray(value.evidenceIds) || value.evidenceIds.some((item) => typeof item !== "string")) throw new Error("workspace event is invalid")
+  if (typeof value.targetType !== "string" || (value.targetId !== null && typeof value.targetId !== "string")) throw new Error("workspace event is invalid")
+  if (value.outcome !== "applied" && value.outcome !== "refused") throw new Error("workspace event is invalid")
+  if (typeof value.replay !== "boolean" || value.policyVersion !== POLICY_VERSION) throw new Error("workspace event is invalid")
+  if (typeof value.receivedAt !== "string" || typeof value.refusalReason !== "string" || typeof value.expectedRevision !== "string") throw new Error("workspace event is invalid")
+  const event: DecisionEvent = {
+    eventId: stringField(value.eventId),
+    seq,
+    kind: "decision_recorded",
+    actId: value.actId,
+    requestId: value.requestId,
+    action: value.action,
+    actorRole: value.actorRole,
+    at: value.at,
+    evidenceIds: value.evidenceIds.slice(),
+    targetType: value.targetType,
+    targetId: value.targetId,
+    fictionalSimulation: true,
+    expectedRevision: value.expectedRevision,
+    policyVersion: POLICY_VERSION,
+    receivedAt: value.receivedAt,
+    outcome: value.outcome,
+    refusalReason: value.refusalReason,
+    replay: value.replay,
+    derived: true,
+  }
+  if (value.satisfactionOutcome !== undefined) {
+    if (typeof value.satisfactionOutcome !== "string") throw new Error("workspace event is invalid")
+    event.satisfactionOutcome = value.satisfactionOutcome
+  }
+  return event
+}
+
+function engineView(journal: Journal, snapshot: SnapshotEvent, extraActs: ReplayAct[]): { files: Record<string, unknown>; absent: string[] } {
+  if (journal.mode !== "coordination") return { files: snapshot.files, absent: snapshot.absent }
+  const acts = replayActs(journal).concat(extraActs)
+  const includeGated = acts.some((act) => act.action === "identity_confirmation")
+  const files: Record<string, unknown> = {}
+  const absent = snapshot.absent.slice()
+  for (const name of Object.keys(snapshot.files)) {
+    if (!includeGated && gatedFile(name)) {
+      if (absent.indexOf(name) === -1) absent.push(name)
+      continue
+    }
+    files[name] = name === "acts.json" ? { acts: orderByTimeAndId(acts) } : snapshot.files[name]
+  }
+  files["acts.json"] = { acts: orderByTimeAndId(acts) }
+  return { files, absent }
+}
+
+function replayActs(journal: Journal): ReplayAct[] {
+  return orderByTimeAndId(journal.events.filter((event): event is DecisionEvent => event.kind === "decision_recorded" && event.replay).map((event) => replayFromDecision(event)))
+}
+
+function replayFromDecision(event: DecisionEvent): ReplayAct {
+  const act: ReplayAct = {
+    actId: event.actId,
+    action: event.action,
+    actorRole: event.actorRole,
+    at: event.at,
+    evidenceIds: event.evidenceIds.slice(),
+    fictionalSimulation: true,
+    correctsActId: { state: "null" },
+    targetId: event.targetId ? { state: "value", value: event.targetId } : { state: "null" },
+    targetType: event.targetType,
+  }
+  if (event.satisfactionOutcome) act.satisfactionOutcome = event.satisfactionOutcome
+  return act
+}
+
+function replayAct(actId: string, request: ActRequest, at: string): ReplayAct {
+  const act: ReplayAct = {
+    actId,
+    action: request.action,
+    actorRole: request.actorRole,
+    at,
+    evidenceIds: request.evidenceIds.slice(),
+    fictionalSimulation: true,
+    correctsActId: { state: "null" },
+    targetId: request.targetId ? { state: "value", value: request.targetId } : { state: "null" },
+    targetType: request.targetType,
+  }
+  if (request.satisfactionOutcome) act.satisfactionOutcome = request.satisfactionOutcome
+  return act
+}
+
+function validateActRequest(request: ActRequest): void {
+  if (!REQUEST_PATTERN.test(request.requestId)) throw new Error("request id is invalid")
+  const roles = ALLOWED[request.action]
+  if (!roles) throw new Error("act action is invalid")
+  if (roles.indexOf(request.actorRole) === -1) throw new Error("act role is not allowed")
+  if (!Array.isArray(request.evidenceIds) || request.evidenceIds.some((item) => typeof item !== "string" || item.length === 0)) throw new Error("act evidence is invalid")
+  if (typeof request.targetType !== "string" || request.targetType.length === 0) throw new Error("act target is invalid")
+  if (request.targetId !== null && typeof request.targetId !== "string") throw new Error("act target is invalid")
+  if (request.satisfactionOutcome !== undefined && request.action !== "satisfaction_review") throw new Error("satisfaction outcome is only valid on a satisfaction review")
+  if (request.satisfactionOutcome !== undefined && ["satisfied", "dissatisfied", "conditional_acceptance", "unknown"].indexOf(request.satisfactionOutcome) === -1) {
+    throw new Error("satisfaction outcome is invalid")
+  }
+}
+
+function sameRequest(event: DecisionEvent, request: ActRequest): boolean {
+  const left = event.evidenceIds.slice().sort().join(",")
+  const right = request.evidenceIds.slice().sort().join(",")
+  return event.action === request.action && event.actorRole === request.actorRole && left === right && event.targetType === request.targetType && event.targetId === request.targetId && (event.satisfactionOutcome || "") === (request.satisfactionOutcome || "")
+}
+
+function identityApplied(journal: Journal): boolean {
+  return journal.events.some((event) => event.kind === "decision_recorded" && event.replay && event.outcome === "applied" && event.action === "identity_confirmation")
+}
+
+function storedDecisions(journal: Journal): StoredDecision[] {
+  return journal.events.filter((event): event is DecisionEvent => event.kind === "decision_recorded").map((event) => ({
+    action: event.action,
+    actId: event.actId,
+    at: event.at,
+    outcome: event.outcome,
+    replay: event.replay,
+    targetType: event.targetType,
+    targetId: event.targetId,
+  }))
+}
+
+function clockFace(snapshot: SnapshotEvent): ClockFace {
+  const clock = snapshot.files["clock.json"]
+  if (!isRecord(clock)) throw new Error("workspace snapshot is invalid")
+  return {
+    activatedAt: stringField(clock.activatedAt),
+    initialAssessmentAsOf: stringField(clock.initialAssessmentAsOf),
+    progressReportAsOf: stringField(clock.progressReportAsOf),
+    closureAssessmentAsOf: stringField(clock.closureAssessmentAsOf),
+    finalReportAsOf: stringField(clock.finalReportAsOf),
+    standingAsOf: stringField(clock.standingAsOf),
+  }
+}
+
+function evidenceReady(snapshot: SnapshotEvent, evidenceIds: string[], identified: boolean): string {
+  let ready = ""
+  const conversation = snapshot.files["conversation.json"]
+  const identity = snapshot.files["identity.json"]
+  const clock = clockFace(snapshot)
+  const times = new Map<string, string>()
+  if (isRecord(conversation) && typeof conversation.conversationId === "string") {
+    times.set(handoffIdFor(conversation.conversationId), clock.activatedAt)
+    times.set("qualification-" + conversation.conversationId, clock.initialAssessmentAsOf)
+    if (Array.isArray(conversation.messages)) {
+      for (const message of conversation.messages) {
+        if (isRecord(message) && typeof message.messageId === "string" && typeof message.evidenceAvailableAt === "string") times.set(message.messageId, message.evidenceAvailableAt)
+      }
+    }
+  }
+  if (isRecord(identity) && Array.isArray(identity.candidates)) {
+    for (const candidate of identity.candidates) {
+      if (isRecord(candidate) && typeof candidate.candidateId === "string" && typeof identity.evidenceAvailableAt === "string") times.set(candidate.candidateId, identity.evidenceAvailableAt)
+    }
+  }
+  if (identified) collectRecordTimes(snapshot, times)
+  for (const id of evidenceIds) {
+    const stamp = times.get(id) || (identified ? clock.initialAssessmentAsOf : "")
+    if (stamp && (!ready || Date.parse(stamp) > Date.parse(ready))) ready = stamp
+  }
+  return ready || clock.activatedAt
+}
+
+function collectRecordTimes(snapshot: SnapshotEvent, times: Map<string, string>): void {
+  const groups = ["cases.json", "jira.json", "tags.json"]
+  for (const name of groups) {
+    const file = snapshot.files[name]
+    if (!isRecord(file)) continue
+    const rows = Array.isArray(file.cases) ? file.cases : Array.isArray(file.issues) ? file.issues : Array.isArray(file.tags) ? file.tags : []
+    for (const row of rows) {
+      if (!isRecord(row)) continue
+      const id = typeof row.caseId === "string" ? row.caseId : typeof row.issueId === "string" ? row.issueId : typeof row.tagId === "string" ? row.tagId : ""
+      if (id && typeof row.evidenceAvailableAt === "string") times.set(id, row.evidenceAvailableAt)
+    }
+  }
+}
+
+function assertOwnEvidence(root: string, workspaceId: string, snapshot: SnapshotEvent, request: ActRequest, identified: boolean): void {
+  const visible = JSON.stringify(identified ? snapshot.files : ungatedFiles(snapshot))
+  const gated = JSON.stringify(gatedFiles(snapshot))
+  const conversation = snapshot.files["conversation.json"]
+  const conversationId = isRecord(conversation) && typeof conversation.conversationId === "string" ? conversation.conversationId : ""
+  const allowed = new Set<string>([handoffIdFor(conversationId), "qualification-" + conversationId])
+  for (const evidenceId of request.evidenceIds.concat(request.targetId ? [request.targetId] : [])) {
+    if (visible.indexOf(evidenceId) !== -1 || allowed.has(evidenceId)) continue
+    if (!identified && gated.indexOf(evidenceId) !== -1) throw new Error("act evidence is behind the identity gate")
+    if (identified && /^[a-f0-9]{16}$/.test(evidenceId)) continue
+    if (otherWorkspaceHas(root, workspaceId, evidenceId)) throw new Error("act evidence is outside this workspace")
+    throw new Error("act evidence is invalid")
+  }
+}
+
+function gatedFiles(snapshot: SnapshotEvent): Record<string, unknown> {
+  const files: Record<string, unknown> = {}
+  for (const name of Object.keys(snapshot.files)) {
+    if (gatedFile(name)) files[name] = snapshot.files[name]
+  }
+  return files
+}
+
+function ungatedFiles(snapshot: SnapshotEvent): Record<string, unknown> {
+  const files: Record<string, unknown> = {}
+  for (const name of Object.keys(snapshot.files)) {
+    if (!gatedFile(name)) files[name] = snapshot.files[name]
+  }
+  return files
+}
+
+function otherWorkspaceHas(root: string, workspaceId: string, evidenceId: string): boolean {
+  const base = safeRoot(root)
+  if (!fs.existsSync(base)) return false
+  for (const name of fs.readdirSync(base)) {
+    if (name === workspaceId || !ID_PATTERN.test(name)) continue
+    const file = path.join(base, name, "workspace.json")
+    if (!fs.existsSync(file)) continue
+    if (fs.readFileSync(file, "utf8").indexOf(evidenceId) !== -1) return true
+  }
+  return false
+}
+
+function nextActId(journal: Journal): string {
+  const count = journal.events.filter((event) => event.kind === "decision_recorded").length + 1
+  return "act-" + String(count).padStart(4, "0")
+}
+
+function judgeAct(result: RunResult, actId: string, action: string): { outcome: "applied" | "refused"; reason: string; replay: boolean } {
+  if (!result.ok) return { outcome: "refused", reason: result.errors.join(" "), replay: false }
+  const auditPath = path.join(result.outDir, "audit.md")
+  const applied = fs.existsSync(auditPath) && fs.readFileSync(auditPath, "utf8").indexOf(actId) !== -1
+  if (applied) return { outcome: "applied", reason: "", replay: true }
+  if (action === "closure") {
+    const standing = fs.existsSync(path.join(result.outDir, "standing.md")) ? fs.readFileSync(path.join(result.outDir, "standing.md"), "utf8") : ""
+    return { outcome: "refused", reason: closureReason(standing, result.stoppingPoint), replay: true }
+  }
+  if (action === "standing_determination") {
+    return { outcome: "refused", reason: "standing was not applied", replay: false }
+  }
+  return { outcome: "refused", reason: "the engine did not apply this act", replay: false }
+}
+
+function closureReason(standing: string, stopping: string): string {
+  const line = standing.split("\n").filter((item) => item.indexOf("is missing") !== -1 || item.indexOf("is outstanding") !== -1 || item.indexOf("is unknown") !== -1 || item.indexOf("not confirmed") !== -1)[0]
+  return line ? line.replace(/^- /, "") : "closure stayed " + stopping
+}
+
+function actRejected(workspaceId: string, requestId: string): ActResult {
+  return { ...rejected(workspaceId, "", "", "coordination"), actId: "", outcome: "", refusalReason: "", requestId, fictionalAt: "", receivedAt: "", idempotent: false }
+}
+
+function decisionViews(journal: Journal): ActivityPreview["decisions"] {
+  return journal.events.filter((event): event is DecisionEvent => event.kind === "decision_recorded").map((event) => ({
+    actId: event.actId,
+    requestId: event.requestId,
+    action: event.action,
+    actorRole: event.actorRole,
+    at: event.at,
+    receivedAt: event.receivedAt,
+    outcome: event.outcome,
+    refusalReason: event.refusalReason,
+    replay: event.replay,
+  }))
+}
+
+function activityView(journal: Journal, snapshot: SnapshotEvent, reports: Record<string, string>, state: Record<string, unknown>): { activities: Activity[]; handoffGenerated: boolean } {
+  const conversation = snapshot.files["conversation.json"]
+  const identity = snapshot.files["identity.json"]
+  const conversationId = isRecord(conversation) && typeof conversation.conversationId === "string" ? conversation.conversationId : ""
+  const messageIds = isRecord(conversation) && Array.isArray(conversation.messages)
+    ? conversation.messages.filter((item) => isRecord(item) && typeof item.messageId === "string").map((item) => (item as { messageId: string }).messageId)
+    : []
+  const candidate = isRecord(identity) && Array.isArray(identity.candidates) ? identity.candidates.filter((item) => isRecord(item) && typeof item.candidateId === "string")[0] : null
+  const candidateId = candidate && isRecord(candidate) && typeof candidate.candidateId === "string" ? candidate.candidateId : ""
+  const decisions = journal.events.filter((event): event is DecisionEvent => event.kind === "decision_recorded" && event.replay && event.outcome === "applied")
+  const applied = (action: string) => decisions.some((event) => event.action === action)
+  const identified = applied("identity_confirmation")
+  const handoffText = reports["urgent-handoff.md"] || ""
+  const lifecycle = isRecord(state.lifecycle) ? state.lifecycle : {}
+  const quick = Array.isArray(state.escalationQuickWinIds) ? state.escalationQuickWinIds.filter((item) => typeof item === "string") as string[] : []
+  const core = Array.isArray(state.coreInvestigationIds) ? state.coreInvestigationIds.filter((item) => typeof item === "string") as string[] : []
+  const accepted = new Set(journal.events.filter((event): event is DecisionEvent => event.kind === "decision_recorded" && event.outcome === "applied" && event.replay && event.targetId !== null).map((event) => event.targetId as string))
+  const caseTargets = identified ? nullOwnerCases(snapshot).filter((item) => !accepted.has(item.id)) : []
+  const actionTargets = identified ? quick.concat(core).filter((id) => !accepted.has(id)).map((id) => ({ id, targetType: "action", evidenceIds: [id] })) : []
+  const leadId = ownerProposal("account_executive")
+  const supportId = ownerProposal("technical_support")
+  return {
+    handoffGenerated: handoffText.indexOf("uses only conversation") !== -1,
+    activities: describeActivities({
+      profileReady: snapshot.fixtureId !== "preliminary",
+      activated: lifecycle.activation === "completed" || applied("manual_activation"),
+      identified,
+      formal: lifecycle.formal === "completed" || applied("formal_escalation_approval"),
+      handoffWritten: handoffText.indexOf("uses only conversation") !== -1,
+      handoffAccepted: applied("urgent_handoff_acceptance"),
+      conversationId,
+      messageIds,
+      candidateId,
+      qualificationId: "qualification-" + conversationId,
+      handoffId: handoffIdFor(conversationId),
+      reviews: ["technical_disposition_review", "satisfaction_review", "stakeholder_agreement"].filter((name) => applied(name)),
+      closureApplied: applied("closure"),
+      standingApplied: applied("standing_determination"),
+      caseTargets,
+      actionTargets,
+      leadTarget: identified && !applied("lead_acceptance") ? { id: leadId, targetType: "owner", evidenceIds: [leadId] } : null,
+      supportTarget: identified && !applied("support_acceptance") ? { id: supportId, targetType: "owner", evidenceIds: [supportId] } : null,
+    }),
+  }
+}
+
+function nullOwnerCases(snapshot: SnapshotEvent): Array<{ id: string; targetType: string; evidenceIds: string[] }> {
+  const file = snapshot.files["cases.json"]
+  if (!isRecord(file) || !Array.isArray(file.cases)) return []
+  const targets = []
+  for (const row of file.cases) {
+    if (!isRecord(row) || typeof row.caseId !== "string" || row.scope !== "in_escalation" || !isRecord(row.owner) || row.owner.state !== "null") continue
+    targets.push({ id: row.caseId, targetType: "case", evidenceIds: [row.caseId] })
+  }
+  return targets
+}
+
+function publicState(state: Record<string, unknown>, identified: boolean): Record<string, unknown> {
+  if (identified) return state
+  const hidden = JSON.stringify(state)
+  if (hidden.indexOf("SF-") !== -1 || hidden.indexOf("JIRA-") !== -1) {
+    return {
+      stoppingPoint: state.stoppingPoint,
+      lifecycle: state.lifecycle,
+      fictional: state.fictional,
+      operationalAssessment: state.operationalAssessment,
+      closure: state.closure,
+    }
+  }
+  return state
+}
+
+function publicReports(reports: Record<string, string>, identified: boolean): Record<string, string> {
+  if (identified) return reports
+  const files: Record<string, string> = {}
+  for (const name of Object.keys(reports)) {
+    if (name === "cases.md" || name === "jira.md" || name === "assessment.md" || name === "qualification.md") continue
+    if (reports[name].indexOf("SF-") !== -1 || reports[name].indexOf("JIRA-") !== -1) continue
+    files[name] = reports[name]
+  }
+  return files
 }
 
 function latestSnapshot(journal: Journal): SnapshotEvent {
@@ -660,7 +1272,7 @@ function blank(workspaceId: string): Journal {
   }
 }
 
-function pushEvent(journal: Journal, event: Omit<SnapshotEvent, "eventId" | "seq"> | Omit<ReportEvent, "eventId" | "seq"> | Omit<ResumeEvent, "eventId" | "seq">): void {
+function pushEvent(journal: Journal, event: Omit<SnapshotEvent, "eventId" | "seq"> | Omit<ReportEvent, "eventId" | "seq"> | Omit<ResumeEvent, "eventId" | "seq"> | Omit<DecisionEvent, "eventId" | "seq">): void {
   const eventId = freshEventId(journal)
   const seq = journal.events.length + 1
   journal.events.push({ ...event, eventId, seq } as JournalEvent)
@@ -681,6 +1293,11 @@ function commit(file: string, journal: Journal): Journal {
   rejectForbidden(journal)
   const ids = journal.events.map((event) => event.eventId)
   if (new Set(ids).size !== ids.length) throw new Error("duplicate workspace event")
+  const kept = path.join(path.dirname(file), "workspace.p1.json")
+  if (journal.schema === WORKSPACE_SCHEMA_P1 && fs.existsSync(file) && !fs.existsSync(kept)) {
+    durableWrite(kept, fs.readFileSync(file, "utf8"))
+  }
+  journal.schema = WORKSPACE_SCHEMA
   journal.revision = bump(journal.revision)
   const dir = path.dirname(file)
   fs.mkdirSync(dir, { recursive: true })

@@ -12,6 +12,13 @@
   const main = document.querySelector("#main")
   const banner = document.querySelector("#banner")
   const runMeta = document.querySelector("#run-meta")
+  const lifecycle = document.querySelector("#lifecycle")
+  const stage = document.querySelector("#stage")
+  const profileBox = document.querySelector("#profile-box")
+  const handoffNote = document.querySelector("#handoff-note")
+  const activities = document.querySelector("#activities")
+  const decisions = document.querySelector("#decisions")
+  let profiles = []
   let payload = null
   let sectionId = "overview"
   let scenarioTitles = {}
@@ -269,7 +276,7 @@
       const row = el("article", "workspace-row")
       const copy = el("div")
       const title = item.mode === "coordination"
-        ? (agencyTitles[item.agencyId] || item.agencyId) + " — preliminary coordination"
+        ? (agencyTitles[item.agencyId] || item.agencyId) + (item.fixtureId && item.fixtureId !== "preliminary" ? " — profile " + item.fixtureId : " — preliminary coordination")
         : (scenarioTitles[item.fixtureId] || item.fixtureId)
       copy.appendChild(el("strong", "", title || item.workspaceId))
       copy.appendChild(el("p", "muted", item.available
@@ -301,7 +308,7 @@
     const summary = view.summarize(body)
     const coordination = body.mode === "coordination"
     showBanner(coordination
-      ? "Opened " + body.workspaceId + ". Preliminary coordination. Activation is pending. The agency candidate is not an identity confirmation. Gate 2 remains open."
+      ? "Opened " + body.workspaceId + ". Stage " + body.stoppingPoint + ". The agency candidate is not an identity confirmation. Gate 2 remains open."
       : opened
         ? "Opened " + body.workspaceId + " from the workspace directory and recomputed by the engine. Gate 2 remains open."
         : "Resumed " + body.workspaceId + " and recomputed by the engine. Gate 2 remains open.")
@@ -309,6 +316,178 @@
     showWorkspace()
     renderNav()
     renderMain(summary)
+    if (coordination) loadLifecycle(body.workspaceId)
+    else lifecycle.hidden = true
+  }
+
+  function requestId() {
+    const bytes = new Uint8Array(8)
+    crypto.getRandomValues(bytes)
+    return "req-" + Array.from(bytes).map(function (item) { return item.toString(16).padStart(2, "0") }).join("")
+  }
+
+  function loadLifecycle(workspaceId) {
+    return fetch("/api/activities?workspaceId=" + encodeURIComponent(workspaceId)).then(function (response) {
+      return response.json()
+    }).then(function (body) {
+      return fetch("/api/profiles").then(function (response) {
+        return response.json()
+      }).then(function (catalog) {
+        if (catalog.csrfToken) csrfToken = catalog.csrfToken
+        profiles = catalog.profiles || []
+        renderLifecycle(body)
+      })
+    })
+  }
+
+  function renderLifecycle(body) {
+    lifecycle.hidden = false
+    const stopping = body.state && body.state.stoppingPoint ? body.state.stoppingPoint : "unknown"
+    stage.textContent = "Current stage: " + stopping + ". Revision " + (body.revision || "unknown") + ". The page does not decide this stage."
+    profileBox.replaceChildren()
+    if (!body.profileReady) {
+      const select = el("select")
+      select.id = "profile"
+      const agencyId = payload && payload.agencyId
+      profiles.filter(function (item) { return item.agencyId === agencyId }).forEach(function (item) {
+        const option = el("option", "", item.profileId + " (" + item.purpose + ")")
+        option.value = item.profileId
+        select.appendChild(option)
+      })
+      const button = el("button", "", "Use fictional evidence profile")
+      button.type = "button"
+      button.addEventListener("click", function () { attachSelectedProfile(body.revision, select.value) })
+      profileBox.appendChild(el("p", "control-note", "The profile must match this workspace's agency candidate. Selecting it does not confirm identity and does not copy prerecorded lifecycle acts."))
+      profileBox.appendChild(select)
+      profileBox.appendChild(button)
+    }
+    handoffNote.replaceChildren()
+    if (payload && payload.files && payload.files["urgent-handoff.md"]) {
+      const accepted = (body.decisions || []).some(function (item) {
+        return item.action === "urgent_handoff_acceptance" && item.outcome === "applied"
+      })
+      handoffNote.appendChild(el("p", "", !body.handoffGenerated
+        ? "A handoff report is present."
+        : accepted
+          ? "Urgent handoff was generated from the conversation before identity confirmation. Acceptance is recorded. Generation did not open Salesforce or Jira."
+          : "Urgent handoff generated from the conversation. It is not accepted, and it does not open Salesforce or Jira."))
+    }
+    activities.replaceChildren()
+    ;(body.activities || []).forEach(function (activity) { activities.appendChild(activityCard(activity, body)) })
+    decisions.replaceChildren()
+    if (!body.decisions || !body.decisions.length) {
+      decisions.appendChild(el("p", "muted", "No decisions recorded."))
+      return
+    }
+    body.decisions.forEach(function (item) {
+      const line = el("p", item.outcome === "refused" ? "refused" : "applied")
+      line.textContent = item.actId + " " + item.action + " " + item.outcome + " at " + item.at + (item.refusalReason ? " — " + item.refusalReason : "") + ". Received " + item.receivedAt + "."
+      decisions.appendChild(line)
+    })
+  }
+
+  function activityCard(activity, body) {
+    const card = el("article", "activity" + (activity.available ? "" : " blocked"))
+    card.appendChild(el("h3", "", activity.action))
+    card.appendChild(el("p", "", activity.reason))
+    card.appendChild(el("p", "muted", activity.available ? "Available." : "Blocked until the engine prerequisites are met."))
+    const role = el("select")
+    activity.roles.forEach(function (item) {
+      const option = el("option", "", item)
+      option.value = item
+      role.appendChild(option)
+    })
+    const target = el("select")
+    const targets = activity.targets || []
+    targets.forEach(function (item, index) {
+      const option = el("option", "", (item.id || "none") + " evidence " + item.evidenceIds.join(", "))
+      option.value = String(index)
+      target.appendChild(option)
+    })
+    const override = el("input")
+    override.value = targets[0] ? targets[0].id : ""
+    target.addEventListener("change", function () {
+      const chosen = targets[Number(target.value)]
+      override.value = chosen ? chosen.id : ""
+    })
+    const satisfaction = el("select")
+    ;["conditional_acceptance", "satisfied", "dissatisfied", "unknown"].forEach(function (item) {
+      const option = el("option", "", item)
+      option.value = item
+      satisfaction.appendChild(option)
+    })
+    const button = el("button", "", "Submit to engine")
+    button.type = "button"
+    button.disabled = targets.length === 0
+    button.addEventListener("click", function () {
+      const chosen = targets[Number(target.value)] || { targetType: activity.targetType, evidenceIds: [] }
+      submitActivity(body.revision, {
+        action: activity.action,
+        actorRole: role.value,
+        evidenceIds: chosen.evidenceIds,
+        targetType: chosen.targetType || activity.targetType,
+        targetId: override.value ? override.value : null,
+        satisfactionOutcome: activity.action === "satisfaction_review" ? satisfaction.value : undefined,
+      })
+    })
+    card.appendChild(labeled("Fictional role", role))
+    if (targets.length) card.appendChild(labeled("Evidence reference", target))
+    card.appendChild(labeled("Target sent to the engine", override))
+    if (activity.action === "satisfaction_review") card.appendChild(labeled("Satisfaction outcome on the act", satisfaction))
+    card.appendChild(button)
+    return card
+  }
+
+  function labeled(text, control) {
+    const wrap = el("label", "", text)
+    wrap.appendChild(control)
+    return wrap
+  }
+
+  function attachSelectedProfile(revision, profileId) {
+    showBanner("Attaching the fictional evidence profile. This does not confirm identity.")
+    return fetch("/api/profiles", {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({
+        workspaceId: payload.workspaceId,
+        expectedRevision: revision,
+        profileId: profileId,
+        requestId: requestId(),
+      }),
+    }).then(function (response) { return response.json() }).then(function (body) {
+      if (!body.ok) {
+        showBanner("The profile was not attached. " + (body.errors || []).join(" "))
+        return
+      }
+      applyWorkspace(body, true)
+    })
+  }
+
+  function submitActivity(revision, attempt) {
+    const body = {
+      workspaceId: payload.workspaceId,
+      expectedRevision: revision,
+      requestId: requestId(),
+      action: attempt.action,
+      actorRole: attempt.actorRole,
+      evidenceIds: attempt.evidenceIds,
+      targetType: attempt.targetType,
+      targetId: attempt.targetId,
+    }
+    if (attempt.satisfactionOutcome) body.satisfactionOutcome = attempt.satisfactionOutcome
+    showBanner("Submitting " + attempt.action + ". The engine will apply or refuse it.")
+    return fetch("/api/acts", {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify(body),
+    }).then(function (response) { return response.json() }).then(function (result) {
+      const follow = result.ok && result.files ? applyWorkspace(result, true) : (payload ? loadLifecycle(payload.workspaceId) : null)
+      if (result.outcome === "applied") showBanner("The engine applied " + result.actId + " at fictional time " + result.fictionalAt + ".")
+      else if (result.outcome === "refused") showBanner("The engine refused " + (result.actId || "the attempt") + ". " + (result.refusalReason || ""))
+      else showBanner("The engine did not record the attempt. " + (result.errors || []).join(" "))
+      return follow
+    })
   }
 
   function openWorkspace(id) {

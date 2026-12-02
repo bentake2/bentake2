@@ -7,7 +7,7 @@ const path = require("path")
 const crypto = require("crypto")
 const { assertNodeVersion } = require("../dist/guard.js")
 const { run } = require("../dist/engine.js")
-const { AGENCIES, createWorkspace, listWorkspaceSummaries, resumeWorkspace, saveNewSnapshot } = require("../dist/workspace.js")
+const { AGENCIES, attachProfile, createWorkspace, listWorkspaceSummaries, loadProfiles, previewActivities, resumeWorkspace, saveNewSnapshot, submitAct } = require("../dist/workspace.js")
 
 const CSRF = crypto.randomBytes(32).toString("hex")
 
@@ -16,7 +16,7 @@ const PORT = process.env.SENTINEL_PORT ? Number(process.env.SENTINEL_PORT) : 471
 const PUBLIC = path.join(__dirname, "public")
 const FIXTURES = path.resolve(__dirname, "..", "fixtures")
 const OUT = path.join(os.tmpdir(), "sentinel-demo-ui")
-const WORKSPACES = path.join(__dirname, "..", "workspaces")
+const WORKSPACES = process.env.SENTINEL_WORKSPACES || path.join(__dirname, "..", "workspaces")
 
 const SCENARIOS = [
   { id: "ecpd-full", agency: "Example County Police Department", title: "Example County — fully supported operational restoration" },
@@ -258,6 +258,21 @@ function handle(req, res) {
     sendJson(res, 200, { workspaces: listWorkspaceSummaries(WORKSPACES), fictional: true, recordClass: "local_fictional", archive: false, csrfToken: CSRF })
     return
   }
+  if (req.method === "GET" && pathname === "/api/profiles") {
+    sendJson(res, 200, { profiles: loadProfiles(), csrfToken: CSRF })
+    return
+  }
+  if (req.method === "GET" && pathname === "/api/activities") {
+    const url = new URL(req.url || "/", "http://127.0.0.1")
+    const workspaceId = url.searchParams.get("workspaceId") || ""
+    if (!/^ws-[a-f0-9]{16}$/.test(workspaceId)) {
+      sendJson(res, 400, { ok: false, errors: ["workspaceId is required"] })
+      return
+    }
+    const preview = previewActivities(WORKSPACES, workspaceId)
+    sendJson(res, preview.ok ? 200 : 422, scrubPreview(preview))
+    return
+  }
   if (req.method === "POST" && !authorizePost(req, res)) return
   if (req.method === "POST" && pathname === "/api/workspaces") {
     readJson(req, res, ["agencyId"], (body) => {
@@ -324,7 +339,112 @@ function handle(req, res) {
     })
     return
   }
+  if (req.method === "POST" && pathname === "/api/profiles") {
+    readExact(req, res, ["workspaceId", "expectedRevision", "profileId", "requestId"], [], (body) => {
+      const attached = attachProfile(WORKSPACES, body.workspaceId, body.profileId, body.expectedRevision, body.requestId)
+      if (!attached.ok || !attached.outDir) {
+        sendJson(res, statusFor(attached), { ok: false, errors: attached.errors, revision: attached.revision })
+        return
+      }
+      sendJson(res, 200, packWorkspace(attached, attached.workspaceId))
+    })
+    return
+  }
+  if (req.method === "POST" && pathname === "/api/acts") {
+    readExact(req, res, ["workspaceId", "expectedRevision", "requestId", "action", "actorRole", "evidenceIds", "targetType", "targetId"], ["satisfactionOutcome"], (body) => {
+      if (!Array.isArray(body.evidenceIds) || (body.targetId !== null && typeof body.targetId !== "string")) {
+        sendJson(res, 400, { ok: false, errors: ["act target is invalid"] })
+        return
+      }
+      const recorded = submitAct(WORKSPACES, body.workspaceId, {
+        expectedRevision: body.expectedRevision,
+        requestId: body.requestId,
+        action: body.action,
+        actorRole: body.actorRole,
+        evidenceIds: body.evidenceIds,
+        targetType: body.targetType,
+        targetId: body.targetId,
+        satisfactionOutcome: body.satisfactionOutcome,
+      })
+      const status = recorded.actId ? 200 : statusFor(recorded)
+      const packed = recorded.ok && recorded.outDir ? packWorkspace(recorded, recorded.workspaceId) : { ok: false, errors: recorded.errors, workspaceId: body.workspaceId, revision: recorded.revision }
+      sendJson(res, status, {
+        ...packed,
+        ok: Boolean(recorded.actId) || recorded.ok,
+        actId: recorded.actId,
+        outcome: recorded.outcome,
+        refusalReason: recorded.refusalReason,
+        requestId: recorded.requestId,
+        fictionalAt: recorded.fictionalAt,
+        receivedAt: recorded.receivedAt,
+        idempotent: recorded.idempotent,
+        revision: recorded.revision || packed.revision,
+      })
+    })
+    return
+  }
   send(res, 404, "not found")
+}
+
+function statusFor(result) {
+  const text = (result.errors || []).join(" ")
+  if (/revision conflict|request id was already used/.test(text)) return 409
+  return 422
+}
+
+function scrubPreview(preview) {
+  const body = JSON.stringify(preview)
+  if (preview && preview.decisions && preview.decisions.some((item) => item.action === "identity_confirmation" && item.outcome === "applied" && item.replay)) return preview
+  if (body.indexOf("SF-") === -1 && body.indexOf("JIRA-") === -1) return preview
+  return {
+    ok: preview.ok,
+    errors: preview.errors,
+    workspaceId: preview.workspaceId,
+    revision: preview.revision,
+    profileReady: preview.profileReady,
+    handoffGenerated: preview.handoffGenerated,
+    activities: preview.activities,
+    decisions: preview.decisions,
+    state: { stoppingPoint: preview.state && preview.state.stoppingPoint },
+    files: {},
+  }
+}
+
+function readExact(req, res, required, optional, done) {
+  const type = String(req.headers["content-type"] || "")
+  if (type.indexOf("application/json") !== 0) {
+    sendJson(res, 415, { ok: false, errors: ["content type must be application/json"] })
+    return
+  }
+  readBody(req).then((raw) => {
+    let body = null
+    try {
+      body = JSON.parse(raw)
+    } catch (error) {
+      sendJson(res, 400, { ok: false, errors: ["malformed JSON"] })
+      return
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      sendJson(res, 400, { ok: false, errors: ["request fields are not allowed"] })
+      return
+    }
+    const keys = Object.keys(body)
+    for (const key of keys) {
+      if (required.indexOf(key) === -1 && optional.indexOf(key) === -1) {
+        sendJson(res, 400, { ok: false, errors: ["request fields are not allowed"] })
+        return
+      }
+    }
+    for (const key of required) {
+      if (!Object.prototype.hasOwnProperty.call(body, key)) {
+        sendJson(res, 400, { ok: false, errors: ["request fields are not allowed"] })
+        return
+      }
+    }
+    done(body)
+  }).catch((error) => {
+    if (!res.headersSent) sendJson(res, error.status || 400, { ok: false, errors: [error.message || "request rejected"] })
+  })
 }
 
 function readJson(req, res, keys, done) {

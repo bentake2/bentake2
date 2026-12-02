@@ -1,6 +1,6 @@
 import { assertNodeVersion, installOfflineGuard } from "./guard"
 import { run } from "./engine"
-import { defaultWorkspaceRoot, resumeWorkspace, saveSnapshot } from "./workspace"
+import { attachProfile, defaultWorkspaceRoot, resumeWorkspace, saveSnapshot, submitAct } from "./workspace"
 
 function arg(name: string): string {
   const index = process.argv.indexOf(name)
@@ -23,6 +23,27 @@ function main(): void {
   const workspace = present("--workspace") ? arg("--workspace") : ""
   const root = present("--workspace-root") ? arg("--workspace-root") : defaultWorkspaceRoot()
   if (!fixture && !workspace) throw new Error("missing --fixture or --workspace")
+  if (present("--profile")) {
+    const attached = attachProfile(root, workspace, arg("--profile"), arg("--profile-revision"), arg("--profile-request"))
+    writeResult(attached)
+    return
+  }
+  if (present("--act-action")) {
+    const evidence = arg("--act-evidence").split(",").filter((item) => item.length > 0)
+    const target = arg("--act-target")
+    const recorded = submitAct(root, workspace, {
+      expectedRevision: arg("--act-revision"),
+      requestId: arg("--act-request"),
+      action: arg("--act-action"),
+      actorRole: arg("--act-role"),
+      evidenceIds: evidence,
+      targetType: arg("--act-target-type"),
+      targetId: target === "null" ? null : target,
+      satisfactionOutcome: present("--act-satisfaction") ? arg("--act-satisfaction") : undefined,
+    })
+    writeResult(recorded)
+    return
+  }
   if (fixture && workspace) {
     const saved = saveSnapshot(root, workspace, fixture)
     if (!saved.ok) {
@@ -40,6 +61,23 @@ function main(): void {
   process.stdout.write(result.outDir + "\n")
   process.stdout.write("stopping point: " + result.stoppingPoint + "\n")
   if (!fixture && workspace) process.stdout.write("resumed workspace: " + workspace + "\n")
+}
+
+function writeResult(result: { ok: boolean; errors: string[]; stoppingPoint?: string; outDir?: string; revision?: string; actId?: string; outcome?: string; refusalReason?: string; fictionalAt?: string; idempotent?: boolean }): void {
+  if (!result.ok && !result.actId) {
+    for (const error of result.errors) process.stderr.write(error + "\n")
+    process.exit(1)
+  }
+  process.stdout.write(JSON.stringify({
+    ok: result.ok,
+    stoppingPoint: result.stoppingPoint,
+    revision: result.revision,
+    actId: result.actId || "",
+    outcome: result.outcome || "",
+    refusalReason: result.refusalReason || "",
+    fictionalAt: result.fictionalAt || "",
+    idempotent: result.idempotent === true,
+  }) + "\n")
 }
 
 main()
