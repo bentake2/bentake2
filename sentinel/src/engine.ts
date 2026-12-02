@@ -57,7 +57,7 @@ export interface RunResult {
   files: string[]
 }
 
-const ALLOWED: Record<string, string[]> = {
+export const ALLOWED: Record<string, string[]> = {
   manual_activation: ["initiating_stakeholder", "account_executive"],
   urgent_handoff_acceptance: ["technical_support"],
   identity_confirmation: ["initiating_stakeholder", "account_executive", "fictional_manager"],
@@ -310,6 +310,7 @@ function execute(options: RunOptions, opened: string[]): RunResult {
       } else {
         refused.push(act)
         stopping = "closure_blocked_simulated"
+        semantic.delete(semanticKey(act))
         continue
       }
     } else if (act.action === "standing_determination") {
@@ -318,6 +319,7 @@ function execute(options: RunOptions, opened: string[]): RunResult {
       }
       if (!closed) {
         refused.push(act)
+        semantic.delete(semanticKey(act))
         continue
       }
       standing = true
@@ -740,6 +742,11 @@ function finish(
   }
 }
 
+function semanticKey(act: Act): string {
+  const target = act.targetId.state === "value" ? act.targetId.value : "none"
+  return act.action + "|" + act.targetType + "|" + target
+}
+
 function checkAct(act: Act, known: Set<string>, clock: Clock, applied: Act[], superseded: Set<string>, semantic: Set<string>, evidenceAt: Map<string, string>): void {
   if (act.fictionalSimulation !== true) throw new FixtureError("act is not a fictional simulation")
   const allowed = ALLOWED[act.action]
@@ -750,8 +757,7 @@ function checkAct(act: Act, known: Set<string>, clock: Clock, applied: Act[], su
     const available = evidenceAt.get(id)
     if (available && time(available) > time(act.at)) throw new FixtureError("act evidence is newer than the act")
   }
-  const target = act.targetId.state === "value" ? act.targetId.value : "none"
-  const key = act.action + "|" + act.targetType + "|" + target
+  const key = semanticKey(act)
   if (!superseded.has(act.actId) && semantic.has(key) && act.action !== "correction") {
     throw new FixtureError("duplicate semantic event")
   }
