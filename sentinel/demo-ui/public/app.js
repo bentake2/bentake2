@@ -1,13 +1,23 @@
 (function () {
   const view = globalThis.SentinelView
   const scenarioSelect = document.querySelector("#scenario")
+  const agencySelect = document.querySelector("#agency")
   const runButton = document.querySelector("#run")
+  const createButton = document.querySelector("#create")
+  const resumeButton = document.querySelector("#resume")
+  const directoryBack = document.querySelector("#directory-back")
+  const directory = document.querySelector("#directory")
+  const workspaceList = document.querySelector("#workspace-list")
   const nav = document.querySelector("#nav")
   const main = document.querySelector("#main")
   const banner = document.querySelector("#banner")
   const runMeta = document.querySelector("#run-meta")
   let payload = null
   let sectionId = "overview"
+  let scenarioTitles = {}
+  let agencyTitles = {}
+  let directoryRows = []
+  let csrfToken = ""
 
   function el(tag, className, text) {
     return view.create(document, tag, className, text)
@@ -59,6 +69,11 @@
     outcome.appendChild(el("h2", "", "Operational outcome"))
     const headline = summary.operationalAssessment ? view.label(summary.operationalAssessment) : "Run the playbook to see an outcome."
     outcome.appendChild(el("p", summary.operationalAssessment === "supported" ? "callout" : "callout caution", headline))
+    if (payload && payload.workspaceSaved) {
+      outcome.appendChild(el("p", "", payload.recomputed
+        ? "This assessment was recomputed by the engine. A stored report snapshot is history and is not the result. This file is not a production ledger or an archive."
+        : "Saved as a local fictional workspace. This file is not a production ledger or an archive."))
+    }
     if (summary.closureDecision) outcome.appendChild(el("p", "", "Closure decision: " + view.label(summary.closureDecision) + "."))
     if (summary.satisfaction) {
       const satisfactionText = summary.satisfaction.outcome === "unknown" ? "Unknown" : view.label(summary.satisfaction.outcome)
@@ -221,6 +236,99 @@
     return column
   }
 
+  function showDirectory() {
+    directory.hidden = false
+    main.hidden = true
+    directoryBack.hidden = true
+    runMeta.textContent = "Workspace directory"
+  }
+
+  function showWorkspace() {
+    directory.hidden = true
+    main.hidden = false
+    directoryBack.hidden = false
+  }
+
+  function authHeaders() {
+    return {
+      "Content-Type": "application/json",
+      "X-Sentinel-CSRF": csrfToken,
+    }
+  }
+
+  function renderDirectory(rows) {
+    directoryRows = rows || []
+    workspaceList.replaceChildren()
+    const count = directoryRows.length === 1 ? "1 workspace in this directory." : directoryRows.length + " workspaces in this directory."
+    workspaceList.appendChild(el("p", "", count))
+    if (directoryRows.length === 0) {
+      workspaceList.appendChild(el("p", "empty", "No saved workspaces yet. Create a new workspace or run a fictional scenario."))
+      return
+    }
+    for (const item of directoryRows) {
+      const row = el("article", "workspace-row")
+      const copy = el("div")
+      const title = item.mode === "coordination"
+        ? (agencyTitles[item.agencyId] || item.agencyId) + " — preliminary coordination"
+        : (scenarioTitles[item.fixtureId] || item.fixtureId)
+      copy.appendChild(el("strong", "", title || item.workspaceId))
+      copy.appendChild(el("p", "muted", item.available
+        ? item.workspaceId + " · agency " + item.agencyId + " · fixture " + item.fixtureId
+        : item.workspaceId + " · unavailable"))
+      const open = el("button", "", "Open")
+      open.type = "button"
+      open.disabled = item.available !== true
+      open.addEventListener("click", function () {
+        openWorkspace(item.workspaceId)
+      })
+      row.appendChild(copy)
+      row.appendChild(open)
+      workspaceList.appendChild(row)
+    }
+  }
+
+  function loadWorkspaces() {
+    return fetch("/api/workspaces").then(function (response) {
+      return response.json()
+    }).then(function (body) {
+      if (body.csrfToken) csrfToken = body.csrfToken
+      renderDirectory(body.workspaces || [])
+    })
+  }
+
+  function applyWorkspace(body, opened) {
+    payload = body
+    const summary = view.summarize(body)
+    const coordination = body.mode === "coordination"
+    showBanner(coordination
+      ? "Opened " + body.workspaceId + ". Preliminary coordination. Activation is pending. The agency candidate is not an identity confirmation. Gate 2 remains open."
+      : opened
+        ? "Opened " + body.workspaceId + " from the workspace directory and recomputed by the engine. Gate 2 remains open."
+        : "Resumed " + body.workspaceId + " and recomputed by the engine. Gate 2 remains open.")
+    runMeta.textContent = body.scenarioId + " · " + body.runId + " · " + body.stoppingPoint
+    showWorkspace()
+    renderNav()
+    renderMain(summary)
+  }
+
+  function openWorkspace(id) {
+    showBanner("Opening " + id + ". The engine is recomputing this workspace.")
+    return fetch("/api/resume", {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ workspaceId: id }),
+    }).then(function (response) {
+      return response.json()
+    }).then(function (body) {
+      if (!body.ok) {
+        showBanner("The engine rejected this workspace. " + (body.errors || []).join(" "))
+        showDirectory()
+        return
+      }
+      applyWorkspace(body, true)
+    })
+  }
+
   function renderMain(summary) {
     main.replaceChildren()
     if (!payload) {
@@ -236,21 +344,67 @@
     return fetch("/api/scenarios").then(function (response) {
       return response.json()
     }).then(function (body) {
+      if (body.csrfToken) csrfToken = body.csrfToken
       scenarioSelect.replaceChildren()
+      agencySelect.replaceChildren()
+      scenarioTitles = {}
+      agencyTitles = {}
       for (const scenario of body.scenarios) {
+        scenarioTitles[scenario.id] = scenario.title
         const option = el("option", "", scenario.title)
         option.value = scenario.id
         scenarioSelect.appendChild(option)
       }
+      for (const agency of body.agencies || []) {
+        agencyTitles[agency.agencyId] = agency.label
+        const option = el("option", "", agency.label)
+        option.value = agency.agencyId
+        agencySelect.appendChild(option)
+      }
     })
   }
+
+  resumeButton.addEventListener("click", function () {
+    resumeButton.disabled = true
+    showBanner("Resuming the saved fictional workspace. The engine is recomputing this run.")
+    const chosen = directoryRows.filter(function (item) {
+      return item.fixtureId === scenarioSelect.value && item.available
+    }).sort(function (left, right) {
+      return left.createdAt < right.createdAt ? -1 : 1
+    }).pop()
+    if (!chosen) {
+      showBanner("Run this scenario before resuming it. The fixture id is not a workspace id.")
+      resumeButton.disabled = false
+      return
+    }
+    fetch("/api/resume", {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ workspaceId: chosen.workspaceId }),
+    }).then(function (response) {
+      return response.json()
+    }).then(function (body) {
+      if (!body.ok) {
+        payload = null
+        showBanner("The engine rejected this resume. " + (body.errors || []).join(" "))
+        renderNav()
+        renderMain()
+        return
+      }
+      applyWorkspace(body, false)
+    }).catch(function () {
+      showBanner("The local server did not return a resumed workspace.")
+    }).then(function () {
+      resumeButton.disabled = false
+    })
+  })
 
   runButton.addEventListener("click", function () {
     runButton.disabled = true
     showBanner("Running the selected fictional fixture. The engine is producing this run.")
     fetch("/api/run", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders(),
       body: JSON.stringify({ scenarioId: scenarioSelect.value }),
     }).then(function (response) {
       return response.json()
@@ -262,12 +416,10 @@
         renderMain()
         return
       }
-      payload = body
-      const summary = view.summarize(body)
-      showBanner(summary.banner || "Fictional data. This run is a simulation. Gate 2 remains open.")
-      runMeta.textContent = body.scenarioId + " · " + body.runId + " · " + body.stoppingPoint
-      renderNav()
-      renderMain(summary)
+      payload = null
+      showBanner("Saved workspace " + body.workspaceId + " for fixture " + body.fixtureId + ". The fixture id is not the workspace id. Open it from the directory. This file is not a production ledger or an archive.")
+      runMeta.textContent = "Workspace directory"
+      return loadWorkspaces().then(function () { showDirectory() })
     }).catch(function () {
       showBanner("The local server did not return a run.")
     }).then(function () {
@@ -275,9 +427,40 @@
     })
   })
 
+  createButton.addEventListener("click", function () {
+    createButton.disabled = true
+    showBanner("Creating a preliminary workspace for the selected fictional candidate.")
+    fetch("/api/workspaces", {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ agencyId: agencySelect.value }),
+    }).then(function (response) {
+      return response.json()
+    }).then(function (body) {
+      if (!body.ok) {
+        showBanner("The workspace was not created. " + (body.errors || []).join(" "))
+        showDirectory()
+        return
+      }
+      applyWorkspace(body, true)
+      return loadWorkspaces()
+    }).catch(function () {
+      showBanner("The local server did not return a new workspace.")
+    }).then(function () {
+      createButton.disabled = false
+    })
+  })
+
+  directoryBack.addEventListener("click", function () {
+    showDirectory()
+    loadWorkspaces().catch(function () {
+      showBanner("The workspace directory could not be loaded from the local server.")
+    })
+  })
+
   renderNav()
-  renderMain()
-  loadScenarios().catch(function () {
+  showDirectory()
+  loadScenarios().then(loadWorkspaces).catch(function () {
     showBanner("The scenario list could not be loaded from the local server.")
   })
 })()

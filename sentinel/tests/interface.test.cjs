@@ -34,10 +34,22 @@ function request(method, urlPath, body, headers) {
   })
 }
 
-async function runScenario(id) {
-  const response = await request("POST", "/api/run", JSON.stringify({ scenarioId: id }), {
+let csrfToken = ""
+
+async function post(urlPath, payload) {
+  if (!csrfToken) {
+    const listed = await request("GET", "/api/scenarios")
+    csrfToken = JSON.parse(listed.body).csrfToken
+  }
+  return request("POST", urlPath, JSON.stringify(payload), {
     "Content-Type": "application/json",
+    Origin: "http://127.0.0.1:" + port,
+    "X-Sentinel-CSRF": csrfToken,
   })
+}
+
+async function runScenario(id) {
+  const response = await post("/api/run", { scenarioId: id })
   assert.equal(response.status, 200, response.body)
   return JSON.parse(response.body)
 }
@@ -89,14 +101,10 @@ test("UI scenarios are the seven fictional demonstrations", async () => {
 
 test("UI rejects unknown scenarios, traversal, and extra fields", async () => {
   for (const id of ["../ecpd", "ecpd/../../etc", "ecpd-restored/../../../etc/passwd", "not-a-scenario", ""]) {
-    const response = await request("POST", "/api/run", JSON.stringify({ scenarioId: id }), {
-      "Content-Type": "application/json",
-    })
+    const response = await post("/api/run", { scenarioId: id })
     assert.equal(response.status, 400, id)
   }
-  const extra = await request("POST", "/api/run", JSON.stringify({ scenarioId: "ecpd", fixtureDir: "/tmp" }), {
-    "Content-Type": "application/json",
-  })
+  const extra = await post("/api/run", { scenarioId: "ecpd", fixtureDir: "/tmp" })
   assert.equal(extra.status, 400)
   const escaped = await request("GET", "/..%2F..%2Fpackage.json")
   assert.equal(escaped.status, 400)
