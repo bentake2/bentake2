@@ -62,7 +62,9 @@ In a browser on the same computer, open:
 http://127.0.0.1:4710/
 ```
 
-Choose a scenario, then click **Run Sentinel Playbook**. The button runs the fictional fixture. It does not create a live approval.
+Choose a scenario, then click **Run Sentinel Playbook**. The button runs the fictional fixture and saves a local workspace under `sentinel\workspaces`. It does not create a live approval.
+
+Stop the server with `Ctrl+C`, start `npm run demo` again, choose the same scenario, and click **Resume saved workspace**. Resume recomputes the result from the saved file. The file is not a production ledger or an archive.
 
 The three restoration scenarios are:
 

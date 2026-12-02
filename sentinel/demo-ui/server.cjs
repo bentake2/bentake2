@@ -6,12 +6,14 @@ const os = require("os")
 const path = require("path")
 const { assertNodeVersion } = require("../dist/guard.js")
 const { run } = require("../dist/engine.js")
+const { listWorkspaces, resumeWorkspace, saveSnapshot } = require("../dist/workspace.js")
 
 const HOST = "127.0.0.1"
 const PORT = process.env.SENTINEL_PORT ? Number(process.env.SENTINEL_PORT) : 4710
 const PUBLIC = path.join(__dirname, "public")
 const FIXTURES = path.resolve(__dirname, "..", "fixtures")
 const OUT = path.join(os.tmpdir(), "sentinel-demo-ui")
+const WORKSPACES = path.join(__dirname, "..", "workspaces")
 
 const SCENARIOS = [
   { id: "ecpd-full", agency: "Example County Police Department", title: "Example County — fully supported operational restoration" },
@@ -100,9 +102,17 @@ function readBody(req) {
   })
 }
 
+function persistScenario(id) {
+  const dir = fixtureDir(id)
+  if (!dir) return { ok: false, errors: ["unknown scenario"] }
+  return saveSnapshot(WORKSPACES, id, dir)
+}
+
 function executeScenario(id) {
   const dir = fixtureDir(id)
   if (!dir) return { status: 400, body: { ok: false, errors: ["unknown scenario"] } }
+  const saved = persistScenario(id)
+  if (!saved.ok) return { status: 422, body: { ok: false, errors: saved.errors } }
   const result = run({
     fixtureDir: dir,
     outRoot: OUT,
@@ -133,6 +143,47 @@ function executeScenario(id) {
       fictional: state.fictional === true,
       state,
       files,
+      workspaceId: id,
+      workspaceSaved: true,
+      resumed: false,
+      recomputed: false,
+    },
+  }
+}
+
+function resumeScenario(id) {
+  if (!fixtureDir(id) && listWorkspaces(WORKSPACES).indexOf(id) === -1) {
+    return { status: 400, body: { ok: false, errors: ["unknown workspace"] } }
+  }
+  const result = resumeWorkspace(WORKSPACES, id, OUT, "ui-resume-" + id)
+  if (!result.ok) return { status: 422, body: { ok: false, errors: result.errors, stoppingPoint: result.stoppingPoint } }
+  const statePath = path.join(result.outDir, "state.json")
+  const state = JSON.parse(fs.readFileSync(statePath, "utf8"))
+  const files = {}
+  for (const name of result.files) {
+    if (!REPORTS.has(name)) continue
+    const full = path.resolve(result.outDir, name)
+    if (path.relative(result.outDir, full) !== name) continue
+    files[name] = fs.readFileSync(full, "utf8")
+  }
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      scenarioId: id,
+      runId: state.runId,
+      stoppingPoint: state.stoppingPoint,
+      recommendation: state.recommendation,
+      actionIds: state.actionIds,
+      sourceMinimum: state.sourceMinimum,
+      simulatedMinimum: state.simulatedMinimum,
+      fictional: state.fictional === true,
+      state,
+      files,
+      workspaceId: id,
+      workspaceSaved: true,
+      resumed: true,
+      recomputed: result.recomputed === true,
     },
   }
 }
@@ -167,6 +218,10 @@ function handle(req, res) {
     sendJson(res, 200, { scenarios: SCENARIOS })
     return
   }
+  if (req.method === "GET" && pathname === "/api/workspaces") {
+    sendJson(res, 200, { workspaces: listWorkspaces(WORKSPACES), fictional: true, recordClass: "local_fictional", archive: false })
+    return
+  }
   if (req.method === "POST" && pathname === "/api/run") {
     const type = String(req.headers["content-type"] || "")
     if (type.indexOf("application/json") !== 0) {
@@ -186,6 +241,31 @@ function handle(req, res) {
         return
       }
       const outcome = executeScenario(body.scenarioId)
+      sendJson(res, outcome.status, outcome.body)
+    }).catch(() => {
+      if (!res.headersSent) sendJson(res, 400, { ok: false, errors: ["request rejected"] })
+    })
+    return
+  }
+  if (req.method === "POST" && pathname === "/api/resume") {
+    const type = String(req.headers["content-type"] || "")
+    if (type.indexOf("application/json") !== 0) {
+      sendJson(res, 415, { ok: false, errors: ["content type must be application/json"] })
+      return
+    }
+    readBody(req).then((raw) => {
+      let body = null
+      try {
+        body = JSON.parse(raw)
+      } catch (error) {
+        sendJson(res, 400, { ok: false, errors: ["malformed JSON"] })
+        return
+      }
+      if (!body || typeof body.workspaceId !== "string" || Object.keys(body).length !== 1) {
+        sendJson(res, 400, { ok: false, errors: ["workspaceId is required"] })
+        return
+      }
+      const outcome = resumeScenario(body.workspaceId)
       sendJson(res, outcome.status, outcome.body)
     }).catch(() => {
       if (!res.headersSent) sendJson(res, 400, { ok: false, errors: ["request rejected"] })

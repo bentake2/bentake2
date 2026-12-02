@@ -33,7 +33,8 @@
           <select id="scenario"></select>
         </label>
         <button id="run" type="button">Run Sentinel Playbook</button>
-        <p class="control-note">The button runs the selected fictional fixture. Prerecorded acts in that fixture are simulation records. They are not live approvals, and this page does not create one.</p>
+        <button id="resume" type="button">Resume saved workspace</button>
+        <p class="control-note">Run reads the selected fictional fixture and saves a local workspace. Resume reloads that file and asks the engine to recompute. Neither button creates a live approval. The saved file is not a production ledger or an archive.</p>
       </section>
       <main id="main"></main>
     </div>

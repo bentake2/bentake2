@@ -1,3 +1,5 @@
+declare const __dirname: string
+
 declare const process: {
   version: string
   argv: string[]
@@ -19,6 +21,8 @@ declare module "fs" {
   export function readFileSync(file: string, encoding: "utf8"): string
   export function writeFileSync(file: string, data: string): void
   export function mkdirSync(file: string, options: { recursive: boolean }): void
+  export function renameSync(source: string, dest: string): void
+  export function mkdtempSync(prefix: string): string
   export function readdirSync(file: string): string[]
   export function statSync(file: string): { isDirectory(): boolean }
   export function realpathSync(file: string): string
@@ -33,4 +37,9 @@ declare module "path" {
   export function basename(file: string): string
   export function relative(from: string, to: string): string
   export function isAbsolute(file: string): boolean
+  export function dirname(file: string): string
+}
+
+declare module "os" {
+  export function tmpdir(): string
 }

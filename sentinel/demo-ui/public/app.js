@@ -2,6 +2,7 @@
   const view = globalThis.SentinelView
   const scenarioSelect = document.querySelector("#scenario")
   const runButton = document.querySelector("#run")
+  const resumeButton = document.querySelector("#resume")
   const nav = document.querySelector("#nav")
   const main = document.querySelector("#main")
   const banner = document.querySelector("#banner")
@@ -59,6 +60,11 @@
     outcome.appendChild(el("h2", "", "Operational outcome"))
     const headline = summary.operationalAssessment ? view.label(summary.operationalAssessment) : "Run the playbook to see an outcome."
     outcome.appendChild(el("p", summary.operationalAssessment === "supported" ? "callout" : "callout caution", headline))
+    if (payload && payload.workspaceSaved) {
+      outcome.appendChild(el("p", "", payload.recomputed
+        ? "Resumed from the local fictional workspace and recomputed by the engine. This file is not a production ledger or an archive."
+        : "Saved as a local fictional workspace. This file is not a production ledger or an archive."))
+    }
     if (summary.closureDecision) outcome.appendChild(el("p", "", "Closure decision: " + view.label(summary.closureDecision) + "."))
     if (summary.satisfaction) {
       const satisfactionText = summary.satisfaction.outcome === "unknown" ? "Unknown" : view.label(summary.satisfaction.outcome)
@@ -244,6 +250,36 @@
       }
     })
   }
+
+  resumeButton.addEventListener("click", function () {
+    resumeButton.disabled = true
+    showBanner("Resuming the saved fictional workspace. The engine is recomputing this run.")
+    fetch("/api/resume", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ workspaceId: scenarioSelect.value }),
+    }).then(function (response) {
+      return response.json()
+    }).then(function (body) {
+      if (!body.ok) {
+        payload = null
+        showBanner("The engine rejected this resume. " + (body.errors || []).join(" "))
+        renderNav()
+        renderMain()
+        return
+      }
+      payload = body
+      const summary = view.summarize(body)
+      showBanner("Resumed from the local fictional workspace and recomputed by the engine. Gate 2 remains open.")
+      runMeta.textContent = body.scenarioId + " · " + body.runId + " · " + body.stoppingPoint
+      renderNav()
+      renderMain(summary)
+    }).catch(function () {
+      showBanner("The local server did not return a resumed workspace.")
+    }).then(function () {
+      resumeButton.disabled = false
+    })
+  })
 
   runButton.addEventListener("click", function () {
     runButton.disabled = true
