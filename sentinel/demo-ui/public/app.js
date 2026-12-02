@@ -16,6 +16,7 @@
   const stage = document.querySelector("#stage")
   const profileBox = document.querySelector("#profile-box")
   const sources = document.querySelector("#sources")
+  const intelligence = document.querySelector("#intelligence")
   const handoffNote = document.querySelector("#handoff-note")
   const activities = document.querySelector("#activities")
   const decisions = document.querySelector("#decisions")
@@ -122,6 +123,8 @@
       steps.appendChild(step)
     }
     wrap.appendChild(steps)
+
+    if (summary.intelligence) wrap.appendChild(intelligencePanel(summary.intelligence))
 
     if (summary.concerns && summary.concerns.length > 0) {
       const concerns = el("section", "panel")
@@ -363,6 +366,7 @@
       profileBox.appendChild(button)
     }
     renderSources(body.sources)
+    renderIntelligence(body.state && body.state.intelligence)
     handoffNote.replaceChildren()
     if (payload && payload.files && payload.files["urgent-handoff.md"]) {
       const accepted = (body.decisions || []).some(function (item) {
@@ -444,6 +448,44 @@
     const wrap = el("label", "", text)
     wrap.appendChild(control)
     return wrap
+  }
+
+  function renderIntelligence(record) {
+    intelligence.replaceChildren()
+    if (!record) return
+    intelligence.appendChild(intelligencePanel(record))
+  }
+
+  function intelligencePanel(record) {
+    const panel = el("section", "panel")
+    panel.appendChild(el("h2", "", "Intelligence proposals"))
+    panel.appendChild(el("p", "callout", "Deterministic structured-evidence analysis. This is not AI-powered natural-language reasoning."))
+    panel.appendChild(el("p", "", "Recommendations are not confirmed decisions. The engine applies or refuses lifecycle acts."))
+    panel.appendChild(el("p", "muted", "Proposer " + (record.proposerId || "none") + " " + (record.proposerVersion || "") + ". Cutoff " + (record.cutoff || "not assessed") + "."))
+    panel.appendChild(el("p", "", "Recommendation: " + (record.recommendation || "Unavailable") + "."))
+    if (record.rejected || (record.failures && record.failures.length)) {
+      panel.appendChild(el("p", "refused", "Proposal processing failed. " + (record.failures || []).join(" ")))
+    }
+    const lines = []
+    ;(record.conditions || []).forEach(function (condition) {
+      lines.push("Proposed condition " + condition.name + ": " + condition.result + ". Evidence " + ((condition.evidenceIds || []).join(", ") || "none") + ".")
+    })
+    ;(record.quickWins || []).forEach(function (item) { lines.push(proposalLine("Quick win", item)) })
+    ;(record.coreInvestigations || []).forEach(function (item) { lines.push(proposalLine("Core investigation", item)) })
+    ;(record.routineSupport || []).forEach(function (item) { lines.push(proposalLine("Routine support", item)) })
+    ;(record.proposedResponsibilities || []).forEach(function (item) {
+      lines.push("Proposed responsibility " + item.role + ". Evidence " + ((item.evidenceIds || []).join(", ") || "none") + ". Not a confirmed owner.")
+    })
+    ;(record.missing || []).forEach(function (item) { lines.push("Missing information: " + item + ".") })
+    ;(record.questions || []).forEach(function (item) { lines.push("Unresolved question: " + item) })
+    ;(record.limitations || []).forEach(function (item) { lines.push("Limitation: " + item) })
+    if (!lines.length) lines.push("No proposal is available.")
+    lines.forEach(function (line) { panel.appendChild(el("p", "", line)) })
+    return panel
+  }
+
+  function proposalLine(kind, item) {
+    return kind + " " + item.sourceId + ". Severity " + (item.severity || "unknown") + ". Impact " + (item.impact || "unknown") + ". Evidence " + ((item.evidenceIds || []).join(", ") || "none") + "."
   }
 
   function renderSources(rows) {

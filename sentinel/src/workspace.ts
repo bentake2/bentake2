@@ -720,7 +720,7 @@ function runPrepared(journal: Journal, outRoot: string, id: string, runId: strin
   const prepared = engineView(journal, snapshot, extraActs)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-workspace-"))
   materialize(dir, prepared.files, prepared.absent)
-  return run({ fixtureDir: dir, outRoot, runId })
+  return run({ fixtureDir: dir, outRoot, runId, workspaceId: id, agencyId: journal.agencyId })
 }
 
 function appendReport(journal: Journal, result: RunResult): void {

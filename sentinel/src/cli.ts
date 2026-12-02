@@ -39,6 +39,7 @@ function main(): void {
       lifecycle: state.lifecycle,
       concerns: state.concerns,
       responsibilities: state.responsibilities,
+      intelligence: state.intelligence,
       coverage: preview.sources,
     }) + "\n")
     return
