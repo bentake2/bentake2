@@ -1,0 +1,10 @@
+[
+  {
+    "agencyId": "ecpd",
+    "label": "Example County Police Department"
+  },
+  {
+    "agencyId": "npfa",
+    "label": "North Pier Fire Authority"
+  }
+]

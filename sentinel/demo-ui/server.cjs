@@ -4,9 +4,12 @@ const http = require("http")
 const fs = require("fs")
 const os = require("os")
 const path = require("path")
+const crypto = require("crypto")
 const { assertNodeVersion } = require("../dist/guard.js")
 const { run } = require("../dist/engine.js")
-const { listWorkspaces, resumeWorkspace, saveSnapshot } = require("../dist/workspace.js")
+const { AGENCIES, createWorkspace, listWorkspaceSummaries, resumeWorkspace, saveNewSnapshot } = require("../dist/workspace.js")
+
+const CSRF = crypto.randomBytes(32).toString("hex")
 
 const HOST = "127.0.0.1"
 const PORT = process.env.SENTINEL_PORT ? Number(process.env.SENTINEL_PORT) : 4710
@@ -91,8 +94,10 @@ function readBody(req) {
     req.on("data", (chunk) => {
       size += chunk.length
       if (size > 2048) {
-        reject(new Error("body too large"))
-        req.destroy()
+        const error = new Error("body too large")
+        error.status = 413
+        reject(error)
+        req.pause()
         return
       }
       chunks.push(chunk)
@@ -105,7 +110,30 @@ function readBody(req) {
 function persistScenario(id) {
   const dir = fixtureDir(id)
   if (!dir) return { ok: false, errors: ["unknown scenario"] }
-  return saveSnapshot(WORKSPACES, id, dir)
+  return saveNewSnapshot(WORKSPACES, dir)
+}
+
+function authorizePost(req, res) {
+  const port = req.socket.localPort
+  const origin = req.headers.origin
+  if (origin === undefined) {
+    sendJson(res, 403, { ok: false, errors: ["origin is required"] })
+    return false
+  }
+  if (String(origin) !== "http://127.0.0.1:" + port) {
+    sendJson(res, 403, { ok: false, errors: ["origin is not allowed"] })
+    return false
+  }
+  const token = req.headers["x-sentinel-csrf"]
+  if (token === undefined) {
+    sendJson(res, 403, { ok: false, errors: ["csrf token is required"] })
+    return false
+  }
+  if (String(token) !== CSRF) {
+    sendJson(res, 403, { ok: false, errors: ["csrf token is invalid"] })
+    return false
+  }
+  return true
 }
 
 function executeScenario(id) {
@@ -143,7 +171,10 @@ function executeScenario(id) {
       fictional: state.fictional === true,
       state,
       files,
-      workspaceId: id,
+      workspaceId: saved.workspaceId,
+      agencyId: saved.agencyId,
+      fixtureId: saved.fixtureId,
+      mode: saved.mode,
       workspaceSaved: true,
       resumed: false,
       recomputed: false,
@@ -152,7 +183,7 @@ function executeScenario(id) {
 }
 
 function resumeScenario(id) {
-  if (!fixtureDir(id) && listWorkspaces(WORKSPACES).indexOf(id) === -1) {
+  if (!fixtureDir(id) && listWorkspaceSummaries(WORKSPACES).every((item) => item.workspaceId !== id)) {
     return { status: 400, body: { ok: false, errors: ["unknown workspace"] } }
   }
   const result = resumeWorkspace(WORKSPACES, id, OUT, "ui-resume-" + id)
@@ -181,6 +212,11 @@ function resumeScenario(id) {
       state,
       files,
       workspaceId: id,
+      agencyId: result.agencyId,
+      fixtureId: result.fixtureId,
+      mode: result.mode,
+      revision: result.revision,
+      reportSnapshots: result.reportSnapshots,
       workspaceSaved: true,
       resumed: true,
       recomputed: result.recomputed === true,
@@ -215,11 +251,27 @@ function handle(req, res) {
     return
   }
   if (req.method === "GET" && pathname === "/api/scenarios") {
-    sendJson(res, 200, { scenarios: SCENARIOS })
+    sendJson(res, 200, { scenarios: SCENARIOS, agencies: AGENCIES, csrfToken: CSRF })
     return
   }
   if (req.method === "GET" && pathname === "/api/workspaces") {
-    sendJson(res, 200, { workspaces: listWorkspaces(WORKSPACES), fictional: true, recordClass: "local_fictional", archive: false })
+    sendJson(res, 200, { workspaces: listWorkspaceSummaries(WORKSPACES), fictional: true, recordClass: "local_fictional", archive: false, csrfToken: CSRF })
+    return
+  }
+  if (req.method === "POST" && !authorizePost(req, res)) return
+  if (req.method === "POST" && pathname === "/api/workspaces") {
+    readJson(req, res, ["agencyId"], (body) => {
+      if (typeof body.agencyId !== "string") {
+        sendJson(res, 400, { ok: false, errors: ["agencyId is required"] })
+        return
+      }
+      const created = createWorkspace(WORKSPACES, body.agencyId)
+      if (!created.ok) {
+        sendJson(res, 422, { ok: false, errors: created.errors, stoppingPoint: created.stoppingPoint })
+        return
+      }
+      sendJson(res, 200, packWorkspace(created, created.workspaceId))
+    })
     return
   }
   if (req.method === "POST" && pathname === "/api/run") {
@@ -242,8 +294,8 @@ function handle(req, res) {
       }
       const outcome = executeScenario(body.scenarioId)
       sendJson(res, outcome.status, outcome.body)
-    }).catch(() => {
-      if (!res.headersSent) sendJson(res, 400, { ok: false, errors: ["request rejected"] })
+    }).catch((error) => {
+      if (!res.headersSent) sendJson(res, error.status || 400, { ok: false, errors: [error.message || "request rejected"] })
     })
     return
   }
@@ -267,12 +319,76 @@ function handle(req, res) {
       }
       const outcome = resumeScenario(body.workspaceId)
       sendJson(res, outcome.status, outcome.body)
-    }).catch(() => {
-      if (!res.headersSent) sendJson(res, 400, { ok: false, errors: ["request rejected"] })
+    }).catch((error) => {
+      if (!res.headersSent) sendJson(res, error.status || 400, { ok: false, errors: [error.message || "request rejected"] })
     })
     return
   }
   send(res, 404, "not found")
+}
+
+function readJson(req, res, keys, done) {
+  const type = String(req.headers["content-type"] || "")
+  if (type.indexOf("application/json") !== 0) {
+    sendJson(res, 415, { ok: false, errors: ["content type must be application/json"] })
+    return
+  }
+  readBody(req).then((raw) => {
+    let body = null
+    try {
+      body = JSON.parse(raw)
+    } catch (error) {
+      sendJson(res, 400, { ok: false, errors: ["malformed JSON"] })
+      return
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== keys.length) {
+      sendJson(res, 400, { ok: false, errors: ["request fields are not allowed"] })
+      return
+    }
+    for (const key of keys) {
+      if (!Object.prototype.hasOwnProperty.call(body, key)) {
+        sendJson(res, 400, { ok: false, errors: ["request fields are not allowed"] })
+        return
+      }
+    }
+    done(body)
+  }).catch((error) => {
+    if (!res.headersSent) sendJson(res, error.status || 400, { ok: false, errors: [error.message || "request rejected"] })
+  })
+}
+
+function packWorkspace(result, id) {
+  const statePath = path.join(result.outDir, "state.json")
+  const state = JSON.parse(fs.readFileSync(statePath, "utf8"))
+  const files = {}
+  for (const name of result.files) {
+    if (!REPORTS.has(name)) continue
+    const full = path.resolve(result.outDir, name)
+    if (path.relative(result.outDir, full) !== name) continue
+    files[name] = fs.readFileSync(full, "utf8")
+  }
+  return {
+    ok: true,
+    scenarioId: id,
+    runId: state.runId,
+    stoppingPoint: state.stoppingPoint,
+    recommendation: state.recommendation,
+    actionIds: state.actionIds,
+    sourceMinimum: state.sourceMinimum,
+    simulatedMinimum: state.simulatedMinimum,
+    fictional: state.fictional === true,
+    state,
+    files,
+    workspaceId: result.workspaceId,
+    agencyId: result.agencyId,
+    fixtureId: result.fixtureId,
+    mode: result.mode,
+    revision: result.revision,
+    reportSnapshots: result.reportSnapshots,
+    workspaceSaved: true,
+    resumed: false,
+    recomputed: true,
+  }
 }
 
 function createDemoServer() {

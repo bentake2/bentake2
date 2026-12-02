@@ -62,7 +62,9 @@ In a browser on the same computer, open:
 http://127.0.0.1:4710/
 ```
 
-Choose a scenario, then click **Run Sentinel Playbook**. The button saves that fictional fixture as its own workspace in the directory. Click **Open** on a row to recompute it. **Workspace directory** returns to the list. Neither button creates a live approval.
+Choose an agency candidate, then click **New Workspace**. The server assigns a workspace id and opens preliminary coordination. Activation stays pending. The candidate is not an identity confirmation. Click **Workspace directory**, create another workspace for the same candidate, and confirm the two ids differ.
+
+The scenario list is separate. Choose a scenario, then click **Run Sentinel Playbook**. That saves a demonstration fixture under a new workspace id. The fixture id is not the workspace id. Click **Open** on a row to recompute it. **Workspace directory** returns to the list. None of these buttons creates a live approval.
 
 Stop the server with `Ctrl+C` and start `npm run demo` again. The directory still lists each saved workspace. Open one, return to the directory, and open another. Each file keeps its own result. The files under `sentinel\workspaces` are not a production ledger or an archive.
 

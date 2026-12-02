@@ -35,7 +35,15 @@
         <button id="run" type="button">Run Sentinel Playbook</button>
         <button id="resume" type="button">Resume saved workspace</button>
         <button id="directory-back" type="button" hidden>Workspace directory</button>
-        <p class="control-note">Run saves the selected fictional fixture as its own workspace in the directory below. Open recomputes that workspace. Neither button creates a live approval. The saved file is not a production ledger or an archive.</p>
+        <p class="control-note">Run saves the selected fictional scenario as a new workspace. The server assigns the workspace id. The fixture id is not reused. Open recomputes that workspace. Neither button creates a live approval.</p>
+      </section>
+      <section class="controls">
+        <label>
+          Agency candidate
+          <select id="agency"></select>
+        </label>
+        <button id="create" type="button">New Workspace</button>
+        <p class="control-note">New Workspace starts preliminary coordination for that fictional candidate. Choosing a candidate does not confirm identity, and it does not copy an activation, approval, closure, or standing decision. The identifier comes from the server.</p>
       </section>
       <section id="directory" class="panel directory">
         <h2>Workspace directory</h2>
