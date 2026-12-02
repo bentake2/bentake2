@@ -2,6 +2,17 @@ import { randomBytes } from "crypto"
 import * as fs from "fs"
 import * as os from "os"
 import * as path from "path"
+import {
+  datasetDirectory,
+  readControlFile,
+  retrieveCases,
+  retrieveConversation,
+  retrieveIdentity,
+  retrieveIssues,
+  retrieveLaterStatus,
+  retrieveRelated,
+  type AdapterResponse,
+} from "./adapters"
 import { ALLOWED, run, type RunResult } from "./engine"
 import {
   allocateFictionalTime,
@@ -21,7 +32,8 @@ import {
 import { tripwire } from "./text"
 
 export const WORKSPACE_SCHEMA_P1 = "sentinel.workspace.v0.2.p1"
-export const WORKSPACE_SCHEMA = "sentinel.workspace.v0.2.p2"
+export const WORKSPACE_SCHEMA_P2 = "sentinel.workspace.v0.2.p2"
+export const WORKSPACE_SCHEMA = "sentinel.workspace.v0.2.p3"
 export { loadProfiles, POLICY_VERSION }
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/
@@ -113,6 +125,7 @@ export interface ActivityPreview {
   }>
   state: Record<string, unknown> | null
   files: Record<string, string>
+  sources: SourcePanel[]
 }
 
 export interface WorkspaceSummary {
@@ -131,6 +144,34 @@ interface Cutoffs {
   finalReportAsOf: string
 }
 
+export interface RetrievalRecord {
+  source: "slack" | "salesforce" | "jira"
+  operation: string
+  snapshotId: string
+  agencyScope: string
+  coverage: string
+  recordIds: string[]
+  excludedCount: number
+  missing: string[]
+  validationFailures: string[]
+  evidenceAvailableAt: string[]
+  retrievedAt: string
+  provenance: string[]
+}
+
+export interface SourcePanel {
+  source: "slack" | "salesforce" | "jira"
+  status: "not_retrieved" | "retrieved"
+  availability: string
+  snapshotId: string
+  recordCount: number | null
+  coverage: string
+  errors: string[]
+  missing: string[]
+  evidenceRefs: string[]
+  excludedCount: number
+}
+
 interface SnapshotEvent {
   eventId: string
   seq: number
@@ -139,6 +180,7 @@ interface SnapshotEvent {
   files: Record<string, unknown>
   absent: string[]
   requestId?: string
+  retrievals?: RetrievalRecord[]
 }
 
 interface DecisionEvent {
@@ -354,6 +396,7 @@ export function submitAct(root: string, workspaceId: string, request: ActRequest
       const outRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-act-"))
       const executed = runPrepared(journal, outRoot, id, "act-" + actId, [act])
       const judged = judgeAct(executed, actId, request.action)
+      const reportRun = scopedAfterIdentity(journal, snapshot, request, judged, act, id)
       const receivedAt = new Date().toISOString()
       pushEvent(journal, {
         kind: "decision_recorded",
@@ -375,12 +418,12 @@ export function submitAct(root: string, workspaceId: string, request: ActRequest
         replay: judged.replay,
         derived: true,
       })
-      appendReport(journal, executed)
+      appendReport(journal, reportRun)
       const saved = commit(file, journal)
-      if (!executed.ok) {
-        return { ...empty, ...executed, workspaceId: id, revision: saved.revision, outcome: "refused", refusalReason: judged.reason, actId, requestId: request.requestId, fictionalAt: at, receivedAt, idempotent: false }
+      if (!reportRun.ok) {
+        return { ...empty, ...reportRun, workspaceId: id, revision: saved.revision, outcome: judged.outcome || "refused", refusalReason: judged.reason || reportRun.errors.join(" "), actId, requestId: request.requestId, fictionalAt: at, receivedAt, idempotent: false }
       }
-      return { ...present(executed, saved, true), outcome: judged.outcome, refusalReason: judged.reason, actId, requestId: request.requestId, fictionalAt: at, receivedAt, idempotent: false }
+      return { ...present(reportRun, saved, true), outcome: judged.outcome, refusalReason: judged.reason, actId, requestId: request.requestId, fictionalAt: at, receivedAt, idempotent: false }
     })
   } catch (error) {
     return { ...empty, errors: [messageOf(error)] }
@@ -399,6 +442,7 @@ export function previewActivities(root: string, workspaceId: string): ActivityPr
     decisions: [],
     state: null,
     files: {},
+    sources: [],
   }
   try {
     const id = assertId(workspaceId)
@@ -422,7 +466,96 @@ export function previewActivities(root: string, workspaceId: string): ActivityPr
       decisions: decisionViews(journal),
       state: publicState(state, identityApplied(journal)),
       files: publicReports(reports, identityApplied(journal)),
+      sources: sourcePanels(journal),
       }
+  } catch (error) {
+    return { ...empty, errors: [messageOf(error)] }
+  }
+}
+
+export function configureSources(root: string, workspaceId: string, datasetId: string, expectedRevision: string, requestId: string): WorkspaceResumeResult {
+  const empty = rejected(workspaceId, "", datasetId, "coordination")
+  try {
+    const id = assertId(workspaceId)
+    const dataset = profileFor(datasetId)
+    if (!dataset) return { ...empty, errors: ["fictional dataset is not allowed"] }
+    if (!REQUEST_PATTERN.test(requestId)) return { ...empty, errors: ["request id is invalid"] }
+    const file = workspaceFile(root, id)
+    return withLock(file, () => {
+      const journal = loadExisting(file, id)
+      if (journal.mode !== "coordination") throw new Error("scenario demonstrations do not take a source dataset")
+      if (journal.agencyId !== dataset.agencyId) throw new Error("fictional dataset does not match the agency candidate")
+      const existing = journal.events.filter((event) => event.kind === "source_snapshot" && event.requestId === requestId)[0]
+      if (existing && existing.kind === "source_snapshot") {
+        const outRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-source-"))
+        const executed = runPrepared(journal, outRoot, id, "source-" + id)
+        return { ...present(executed, journal, false), idempotent: true } as WorkspaceResumeResult
+      }
+      if (journal.events.some((event) => event.kind === "decision_recorded")) throw new Error("source dataset is fixed after the first decision")
+      if (journal.revision !== expectedRevision) throw new Error("revision conflict")
+      const loaded = initialRetrieval(dataset.profileId, { workspaceId: id, agencyId: journal.agencyId })
+      journal.fixtureId = dataset.profileId
+      pushEvent(journal, {
+        kind: "source_snapshot",
+        fixtureId: dataset.profileId,
+        files: loaded.files,
+        absent: loaded.absent,
+        requestId,
+        retrievals: loaded.retrievals,
+      })
+      const outRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-source-"))
+      const executed = executeSnapshot(journal, outRoot, id, "source-" + id)
+      if (!executed.ok) return { ...empty, ...executed, workspaceId: id }
+      const saved = commit(file, journal)
+      return present(executed, saved, false)
+    })
+  } catch (error) {
+    return { ...empty, errors: [messageOf(error)] }
+  }
+}
+
+export function appendLaterEvidence(root: string, workspaceId: string, expectedRevision: string, requestId: string): WorkspaceResumeResult {
+  const empty = rejected(workspaceId, "", "", "coordination")
+  try {
+    const id = assertId(workspaceId)
+    if (!REQUEST_PATTERN.test(requestId)) return { ...empty, errors: ["request id is invalid"] }
+    const file = workspaceFile(root, id)
+    return withLock(file, () => {
+      const journal = loadExisting(file, id)
+      if (journal.mode !== "coordination") throw new Error("scenario demonstrations do not take later evidence")
+      if (!identityApplied(journal)) throw new Error("later evidence waits for identity confirmation")
+      const existing = journal.events.filter((event) => event.kind === "source_snapshot" && event.requestId === requestId)[0]
+      if (existing) {
+        const outRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-later-"))
+        const executed = runPrepared(journal, outRoot, id, "later-" + id)
+        return { ...present(executed, journal, false), idempotent: true } as WorkspaceResumeResult
+      }
+      if (journal.revision !== expectedRevision) throw new Error("revision conflict")
+      const snapshot = latestSnapshot(journal)
+      const accountId = confirmedAccount(snapshot)
+      if (!accountId) throw new Error("later evidence waits for identity confirmation")
+      const later = retrieveLaterStatus(snapshot.fixtureId, { workspaceId: id, agencyId: journal.agencyId, accountId })
+      if (later.coverage === "unavailable") throw new Error("later evidence is unavailable")
+      if (later.coverage === "failed") throw new Error(later.validationFailures.join(" ") || "later evidence failed")
+      const incoming = later.records["later-status.json"]
+      const added = isRecord(incoming) && Array.isArray(incoming.updates) ? incoming.updates : []
+      const current = snapshot.files["status.json"]
+      const updates = isRecord(current) && Array.isArray(current.updates) ? current.updates.slice() : []
+      const files: Record<string, unknown> = { ...snapshot.files, "status.json": { ...(isRecord(current) ? current : { updates: [] }), updates: updates.concat(added) } }
+      pushEvent(journal, {
+        kind: "source_snapshot",
+        fixtureId: snapshot.fixtureId,
+        files,
+        absent: snapshot.absent.filter((name) => !files[name]),
+        requestId,
+        retrievals: [slimRetrieval(later)],
+      })
+      const outRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-later-"))
+      const executed = executeSnapshot(journal, outRoot, id, "later-" + id)
+      if (!executed.ok) return { ...empty, ...executed, workspaceId: id }
+      const saved = commit(file, journal)
+      return present(executed, saved, false)
+    })
   } catch (error) {
     return { ...empty, errors: [messageOf(error)] }
   }
@@ -766,7 +899,7 @@ function parseJournal(raw: string): Journal {
   tripwire(parsed)
   rejectForbidden(parsed)
   if (!isRecord(parsed)) throw new Error("workspace is malformed")
-  if (parsed.schema !== WORKSPACE_SCHEMA_P1 && parsed.schema !== WORKSPACE_SCHEMA) throw new Error("workspace schema is invalid")
+  if (parsed.schema !== WORKSPACE_SCHEMA_P1 && parsed.schema !== WORKSPACE_SCHEMA_P2 && parsed.schema !== WORKSPACE_SCHEMA) throw new Error("workspace schema is invalid")
   if (parsed.fictional !== true) throw new Error("workspace is not fictional")
   if (parsed.recordClass !== "local_fictional") throw new Error("workspace record class is invalid")
   if (parsed.archive !== false) throw new Error("workspace is not an archive")
@@ -786,7 +919,7 @@ function parseJournal(raw: string): Journal {
   const requestIds = events.filter((event) => event.kind === "decision_recorded").map((event) => event.requestId)
   if (new Set(requestIds).size !== requestIds.length) throw new Error("duplicate workspace event")
   return {
-    schema: parsed.schema === WORKSPACE_SCHEMA_P1 ? WORKSPACE_SCHEMA_P1 : WORKSPACE_SCHEMA,
+    schema: parsed.schema === WORKSPACE_SCHEMA_P1 ? WORKSPACE_SCHEMA_P1 : parsed.schema === WORKSPACE_SCHEMA_P2 ? WORKSPACE_SCHEMA_P2 : WORKSPACE_SCHEMA,
     fictional: true,
     recordClass: "local_fictional",
     archive: false,
@@ -818,7 +951,7 @@ function parseEvent(value: unknown, expectedSeq: number, seen: string[]): Journa
     rejectForbidden(value.files)
     const requestId = typeof value.requestId === "string" ? value.requestId : ""
     if (requestId && !REQUEST_PATTERN.test(requestId)) throw new Error("workspace event is invalid")
-    return { eventId: value.eventId, seq: expectedSeq, kind: "source_snapshot", fixtureId: value.fixtureId, files: value.files, absent, requestId: requestId || undefined }
+    return { eventId: value.eventId, seq: expectedSeq, kind: "source_snapshot", fixtureId: value.fixtureId, files: value.files, absent, requestId: requestId || undefined, retrievals: parseRetrievals(value.retrievals) }
   }
   if (value.kind === "decision_recorded") {
     return parseDecision(value, expectedSeq)
@@ -994,7 +1127,7 @@ function clockFace(snapshot: SnapshotEvent): ClockFace {
     progressReportAsOf: stringField(clock.progressReportAsOf),
     closureAssessmentAsOf: stringField(clock.closureAssessmentAsOf),
     finalReportAsOf: stringField(clock.finalReportAsOf),
-    standingAsOf: stringField(clock.standingAsOf),
+    standingAsOf: typeof clock.standingAsOf === "string" ? clock.standingAsOf : "",
   }
 }
 
@@ -1209,6 +1342,169 @@ function publicReports(reports: Record<string, string>, identified: boolean): Re
   return files
 }
 
+function scopedAfterIdentity(journal: Journal, snapshot: SnapshotEvent, request: ActRequest, judged: { outcome: "applied" | "refused"; reason: string; replay: boolean }, act: ReplayAct, id: string): RunResult {
+  const executed = runPrepared(journal, fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-act-")), id, "act-" + act.actId, [act])
+  if (judged.outcome !== "applied" || request.action !== "identity_confirmation" || !snapshot.retrievals || snapshot.files["cases.json"] || snapshot.files["jira.json"]) return executed
+  const accountId = accountFromSnapshot(snapshot, request.targetId)
+  if (!accountId) return executed
+  const scoped = collectScoped(snapshot.fixtureId, { workspaceId: id, agencyId: journal.agencyId, accountId }, messageIds(snapshot))
+  const files: Record<string, unknown> = { ...snapshot.files }
+  for (const name of Object.keys(scoped.files)) files[name] = scoped.files[name]
+  pushEvent(journal, {
+    kind: "source_snapshot",
+    fixtureId: snapshot.fixtureId,
+    files,
+    absent: snapshot.absent.filter((name) => !files[name]),
+    retrievals: scoped.retrievals,
+  })
+  return runPrepared(journal, fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-scoped-")), id, "act-scoped-" + act.actId, [act])
+}
+
+function initialRetrieval(datasetId: string, context: { workspaceId: string; agencyId: string }): { files: Record<string, unknown>; absent: string[]; retrievals: RetrievalRecord[] } {
+  const root = datasetDirectory(datasetId)
+  const conversation = retrieveConversation(root, context)
+  const identity = retrieveIdentity(root, context)
+  if (conversation.coverage === "unavailable" || conversation.coverage === "failed") throw new Error("conversation source is " + conversation.coverage)
+  if (identity.coverage === "unavailable" || identity.coverage === "failed") throw new Error("identity source is " + identity.coverage)
+  const clock = readControlFile(root, "clock.json")
+  const windows = readControlFile(root, "windows.json")
+  const manifest = readControlFile(root, "manifest.json")
+  if (!clock.ok || !windows.ok || !manifest.ok) throw new Error("simulation control file is unavailable")
+  return {
+    files: {
+      ...conversation.records,
+      ...identity.records,
+      "clock.json": clock.value,
+      "windows.json": windows.value,
+      "manifest.json": manifest.value,
+      "acts.json": { acts: [] },
+    },
+    absent: ["cases.json", "jira.json", "tags.json", "duplicates.json", "status.json", "contributions.json", "history.json"],
+    retrievals: [slimRetrieval(conversation), slimRetrieval(identity)],
+  }
+}
+
+function collectScoped(datasetId: string, context: { workspaceId: string; agencyId: string; accountId: string }, messages: string[]): { files: Record<string, unknown>; retrievals: RetrievalRecord[] } {
+  const root = datasetDirectory(datasetId)
+  const cases = retrieveCases(root, context)
+  const issues = retrieveIssues(root, context)
+  const related = retrieveRelated(root, context, messages.concat(cases.recordIds, issues.recordIds))
+  return {
+    files: { ...cases.records, ...issues.records, ...related.records },
+    retrievals: [slimRetrieval(cases), slimRetrieval(issues), slimRetrieval(related)],
+  }
+}
+
+function slimRetrieval(response: AdapterResponse): RetrievalRecord {
+  return {
+    source: response.source,
+    operation: response.operation,
+    snapshotId: response.snapshotId,
+    agencyScope: response.agencyScope,
+    coverage: response.coverage,
+    recordIds: response.recordIds.slice(),
+    excludedCount: response.excludedCount,
+    missing: response.missing.slice(),
+    validationFailures: response.validationFailures.slice(),
+    evidenceAvailableAt: response.evidenceAvailableAt.slice(),
+    retrievedAt: response.retrievedAt,
+    provenance: response.provenance.slice(),
+  }
+}
+
+function sourcePanels(journal: Journal): SourcePanel[] {
+  const retrievals = journal.events.filter((event): event is SnapshotEvent => event.kind === "source_snapshot").flatMap((event) => event.retrievals || [])
+  const latest = (operation: string) => retrievals.filter((item) => item.operation === operation).slice(-1)[0]
+  const slack = latest("conversation")
+  const lookup = latest("identity_lookup")
+  const cases = latest("cases")
+  const issues = latest("issues")
+  return [panel("slack", slack, false), salesforcePanel(lookup, cases), panel("jira", issues, true)]
+}
+
+function salesforcePanel(lookup: RetrievalRecord | undefined, cases: RetrievalRecord | undefined): SourcePanel {
+  if (!cases) {
+    return {
+      source: "salesforce",
+      status: "not_retrieved",
+      availability: lookup ? "Identity lookup completed. Case retrieval has not occurred." : "Retrieval has not occurred.",
+      snapshotId: lookup ? lookup.snapshotId : "",
+      recordCount: null,
+      coverage: "not_retrieved",
+      errors: [],
+      missing: [],
+      evidenceRefs: lookup ? lookup.recordIds.slice(0, 8) : [],
+      excludedCount: 0,
+    }
+  }
+  return panel("salesforce", cases, true)
+}
+
+function panel(source: SourcePanel["source"], item: RetrievalRecord | undefined, gated: boolean): SourcePanel {
+  if (!item) {
+    return { source, status: "not_retrieved", availability: gated ? "Retrieval has not occurred." : "Not retrieved.", snapshotId: "", recordCount: null, coverage: "not_retrieved", errors: [], missing: [], evidenceRefs: [], excludedCount: 0 }
+  }
+  const unavailable = item.coverage === "unavailable" || item.coverage === "failed"
+  return {
+    source,
+    status: "retrieved",
+    availability: item.coverage === "empty" ? "Confirmed empty result." : unavailable ? "Source unavailable." : "Retrieved.",
+    snapshotId: item.snapshotId,
+    recordCount: unavailable ? null : item.recordIds.length,
+    coverage: item.coverage,
+    errors: item.validationFailures.slice(),
+    missing: item.missing.slice(),
+    evidenceRefs: item.recordIds.slice(0, 8),
+    excludedCount: item.excludedCount,
+  }
+}
+
+function accountFromSnapshot(snapshot: SnapshotEvent, targetId: string | null): string {
+  const identity = snapshot.files["identity.json"]
+  if (!isRecord(identity) || !Array.isArray(identity.candidates) || !targetId) return ""
+  const candidate = identity.candidates.filter((item) => isRecord(item) && item.candidateId === targetId)[0]
+  if (!isRecord(candidate) || !isRecord(candidate.provisionalAccountId) || candidate.provisionalAccountId.state !== "value" || typeof candidate.provisionalAccountId.value !== "string") return ""
+  return candidate.provisionalAccountId.value
+}
+
+function confirmedAccount(snapshot: SnapshotEvent): string {
+  const identity = snapshot.files["identity.json"]
+  if (!isRecord(identity) || !Array.isArray(identity.candidates)) return ""
+  const candidate = identity.candidates.filter((item) => isRecord(item))[0]
+  if (!isRecord(candidate) || !isRecord(candidate.provisionalAccountId) || candidate.provisionalAccountId.state !== "value" || typeof candidate.provisionalAccountId.value !== "string") return ""
+  return candidate.provisionalAccountId.value
+}
+
+function messageIds(snapshot: SnapshotEvent): string[] {
+  const conversation = snapshot.files["conversation.json"]
+  if (!isRecord(conversation) || !Array.isArray(conversation.messages)) return []
+  return conversation.messages.filter((item) => isRecord(item) && typeof item.messageId === "string").map((item) => (item as { messageId: string }).messageId)
+}
+
+function parseRetrievals(value: unknown): RetrievalRecord[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value)) throw new Error("workspace snapshot is invalid")
+  return value.map((item) => {
+    if (!isRecord(item) || (item.source !== "slack" && item.source !== "salesforce" && item.source !== "jira")) throw new Error("workspace snapshot is invalid")
+    if (typeof item.operation !== "string" || typeof item.snapshotId !== "string" || typeof item.coverage !== "string") throw new Error("workspace snapshot is invalid")
+    if (!Array.isArray(item.recordIds) || !Array.isArray(item.missing) || !Array.isArray(item.validationFailures) || !Array.isArray(item.provenance)) throw new Error("workspace snapshot is invalid")
+    return {
+      source: item.source,
+      operation: item.operation,
+      snapshotId: item.snapshotId,
+      agencyScope: typeof item.agencyScope === "string" ? item.agencyScope : "",
+      coverage: item.coverage,
+      recordIds: item.recordIds.filter((entry) => typeof entry === "string"),
+      excludedCount: typeof item.excludedCount === "number" ? item.excludedCount : 0,
+      missing: item.missing.filter((entry) => typeof entry === "string"),
+      validationFailures: item.validationFailures.filter((entry) => typeof entry === "string"),
+      evidenceAvailableAt: Array.isArray(item.evidenceAvailableAt) ? item.evidenceAvailableAt.filter((entry) => typeof entry === "string") : [],
+      retrievedAt: typeof item.retrievedAt === "string" ? item.retrievedAt : "",
+      provenance: item.provenance.filter((entry) => typeof entry === "string"),
+    }
+  })
+}
+
 function latestSnapshot(journal: Journal): SnapshotEvent {
   let snapshot: SnapshotEvent | null = null
   for (const event of journal.events) {
@@ -1293,10 +1589,11 @@ function commit(file: string, journal: Journal): Journal {
   rejectForbidden(journal)
   const ids = journal.events.map((event) => event.eventId)
   if (new Set(ids).size !== ids.length) throw new Error("duplicate workspace event")
-  const kept = path.join(path.dirname(file), "workspace.p1.json")
-  if (journal.schema === WORKSPACE_SCHEMA_P1 && fs.existsSync(file) && !fs.existsSync(kept)) {
-    durableWrite(kept, fs.readFileSync(file, "utf8"))
-  }
+  const folder = path.dirname(file)
+  const keptP1 = path.join(folder, "workspace.p1.json")
+  const keptP2 = path.join(folder, "workspace.p2.json")
+  if (journal.schema === WORKSPACE_SCHEMA_P1 && fs.existsSync(file) && !fs.existsSync(keptP1)) durableWrite(keptP1, fs.readFileSync(file, "utf8"))
+  if (journal.schema === WORKSPACE_SCHEMA_P2 && fs.existsSync(file) && !fs.existsSync(keptP2)) durableWrite(keptP2, fs.readFileSync(file, "utf8"))
   journal.schema = WORKSPACE_SCHEMA
   journal.revision = bump(journal.revision)
   const dir = path.dirname(file)
