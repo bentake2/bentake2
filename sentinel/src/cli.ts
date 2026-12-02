@@ -1,6 +1,6 @@
 import { assertNodeVersion, installOfflineGuard } from "./guard"
 import { run } from "./engine"
-import { appendLaterEvidence, attachProfile, configureSources, defaultWorkspaceRoot, previewActivities, resumeWorkspace, saveSnapshot, submitAct } from "./workspace"
+import { appendLaterEvidence, attachProfile, configureSources, defaultWorkspaceRoot, previewActivities, resumeWorkspace, saveSnapshot, submitAct, submitDesk } from "./workspace"
 
 function arg(name: string): string {
   const index = process.argv.indexOf(name)
@@ -41,6 +41,7 @@ function main(): void {
       responsibilities: state.responsibilities,
       intelligence: state.intelligence,
       coverage: preview.sources,
+      desk: preview.desk,
     }) + "\n")
     return
   }
@@ -57,6 +58,23 @@ function main(): void {
   if (present("--profile")) {
     const attached = attachProfile(root, workspace, arg("--profile"), arg("--profile-revision"), arg("--profile-request"))
     writeResult(attached)
+    return
+  }
+  if (present("--desk-command")) {
+    const evidence = present("--desk-evidence") ? arg("--desk-evidence").split(",").filter((item) => item.length > 0) : []
+    const recorded = submitDesk(root, workspace, {
+      expectedRevision: arg("--desk-revision"),
+      requestId: arg("--desk-request"),
+      command: arg("--desk-command"),
+      actorRole: arg("--desk-role"),
+      targetType: arg("--desk-target-type"),
+      targetId: arg("--desk-target"),
+      text: present("--desk-text") ? arg("--desk-text") : "",
+      evidenceIds: evidence,
+      status: present("--desk-status") ? arg("--desk-status") : "",
+      dueAt: present("--desk-due") ? arg("--desk-due") : null,
+    })
+    writeResult(recorded)
     return
   }
   if (present("--act-action")) {

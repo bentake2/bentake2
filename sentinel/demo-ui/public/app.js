@@ -17,6 +17,9 @@
   const profileBox = document.querySelector("#profile-box")
   const sources = document.querySelector("#sources")
   const intelligence = document.querySelector("#intelligence")
+  const desk = document.querySelector("#desk")
+  let deskCategory = "all"
+  let deskStatus = "all"
   const handoffNote = document.querySelector("#handoff-note")
   const activities = document.querySelector("#activities")
   const decisions = document.querySelector("#decisions")
@@ -367,6 +370,7 @@
     }
     renderSources(body.sources)
     renderIntelligence(body.state && body.state.intelligence)
+    renderDesk(body)
     handoffNote.replaceChildren()
     if (payload && payload.files && payload.files["urgent-handoff.md"]) {
       const accepted = (body.decisions || []).some(function (item) {
@@ -448,6 +452,234 @@
     const wrap = el("label", "", text)
     wrap.appendChild(control)
     return wrap
+  }
+
+  function renderDesk(body) {
+    desk.replaceChildren()
+    const record = body && body.desk
+    if (!record || !body.profileReady) return
+    const identified = (body.decisions || []).some(function (item) { return item.action === "identity_confirmation" && item.outcome === "applied" })
+    const panel = el("section", "panel")
+    panel.appendChild(el("h2", "", "Operational desk"))
+    panel.appendChild(el("p", "callout", record.limitation || "An operator record does not authorize closure."))
+    panel.appendChild(el("p", "muted", "Lifecycle " + (record.lifecycle || "unknown") + ". Closure readiness " + (record.closureReadiness || "not assessed") + ". Operator notes are not source-system evidence."))
+    const filters = el("div", "controls")
+    ;[["all", "All work"], ["quick_win", "Quick wins"], ["core_investigation", "Core investigations"], ["routine_support", "Routine support"], ["concern", "Concerns"], ["engineering", "Engineering"], ["commitment", "Commitments"]].forEach(function (pair) {
+      const button = el("button", "", pair[1])
+      button.type = "button"
+      button.addEventListener("click", function () { deskCategory = pair[0]; renderDesk(body) })
+      filters.appendChild(button)
+    })
+    ;[["all", "Any status"], ["pending", "Pending"], ["in_progress", "In progress"], ["blocked", "Blocked"], ["completed", "Completed"]].forEach(function (pair) {
+      const button = el("button", "", pair[1])
+      button.type = "button"
+      button.addEventListener("click", function () { deskStatus = pair[0]; renderDesk(body) })
+      filters.appendChild(button)
+    })
+    panel.appendChild(filters)
+    const tasks = (record.tasks || []).filter(function (task) {
+      return (deskCategory === "all" || task.category === deskCategory) && (deskStatus === "all" || task.status === deskStatus)
+    })
+    if (!tasks.length) panel.appendChild(el("p", "muted", "No operational items match this filter."))
+    tasks.forEach(function (task) {
+      const card = el("article", "activity")
+      card.appendChild(el("h3", "", task.label))
+      card.appendChild(el("p", "", task.categoryLabel + ". Status " + task.status.replace(/_/g, " ") + "."))
+      const details = document.createElement("details")
+      details.appendChild(Object.assign(document.createElement("summary"), { textContent: "Technical details" }))
+      details.appendChild(el("p", "muted", "Identifier " + task.id + ". Evidence " + ((task.evidenceIds || []).join(", ") || "none") + "."))
+      card.appendChild(details)
+      panel.appendChild(card)
+    })
+    panel.appendChild(el("h3", "", "Responsibilities"))
+    ;(record.responsibilities || []).forEach(function (duty) {
+      const confirmed = duty.confirmed ? "Confirmed owner" : duty.pending ? "Pending acceptance" : "Proposed owner"
+      panel.appendChild(el("p", "", duty.duty + ". " + confirmed + ". Role " + duty.role + ". A follow-up does not confirm this responsibility."))
+    })
+    if (identified) {
+      panel.appendChild(taskForm(body, tasks.length ? tasks : record.tasks || []))
+      panel.appendChild(noteForm(body, record.tasks || []))
+      panel.appendChild(blockerForm(body, record.tasks || []))
+      panel.appendChild(followForm(body, record.tasks || []))
+      const later = el("button", "", "Append later fictional evidence")
+      later.type = "button"
+      later.addEventListener("click", function () { appendLater(body.revision) })
+      panel.appendChild(later)
+    } else {
+      panel.appendChild(el("p", "muted", "Operational records wait for identity confirmation."))
+    }
+    panel.appendChild(el("h3", "", "Open blockers"))
+    const openBlockers = (record.blockers || []).filter(function (item) { return item.status === "open" })
+    if (!openBlockers.length) panel.appendChild(el("p", "muted", "No open blockers. A blocker is not a closure prerequisite."))
+    openBlockers.forEach(function (item) { panel.appendChild(blockerLine(body, item)) })
+    panel.appendChild(el("h3", "", "Upcoming follow-ups"))
+    const openFollows = (record.followUps || []).filter(function (item) { return item.status === "open" })
+    if (!openFollows.length) panel.appendChild(el("p", "muted", "No open follow-ups."))
+    openFollows.forEach(function (item) { panel.appendChild(followLine(body, item)) })
+    panel.appendChild(el("h3", "", "Notes"))
+    if (!(record.notes || []).length) panel.appendChild(el("p", "muted", "No operator notes."))
+    ;(record.notes || []).forEach(function (note) {
+      panel.appendChild(el("p", "", note.actorRole + " on " + note.targetId + ": " + note.text + " Recorded " + note.receivedAt + ". Fictional time " + note.fictionalAt + ". Revision " + note.recordedRevision + "."))
+    })
+    panel.appendChild(el("h3", "", "Recent activity"))
+    ;(record.contributions || []).slice(-8).forEach(function (item) {
+      panel.appendChild(el("p", "", item.role + " " + item.activity.replace(/_/g, " ") + " on " + item.target + ". Outcome " + item.outcome + ". " + item.at + "."))
+    })
+    desk.appendChild(panel)
+  }
+
+  function taskForm(body, tasks) {
+    const wrap = el("div", "controls")
+    const target = taskSelect(tasks)
+    const status = el("select")
+    ;[["pending", "Pending"], ["in_progress", "In progress"], ["blocked", "Blocked"], ["completed", "Completed"]].forEach(function (pair) {
+      const option = el("option", "", pair[1])
+      option.value = pair[0]
+      status.appendChild(option)
+    })
+    const button = el("button", "", "Update task status")
+    button.type = "button"
+    button.addEventListener("click", function () {
+      const chosen = tasks[Number(target.value)]
+      if (!chosen) return
+      postDesk(body, { command: "task_status", actorRole: "technical_support", targetType: "action", targetId: chosen.id, text: "", evidenceIds: [], status: status.value, dueAt: null })
+    })
+    wrap.appendChild(labeled("Action", target))
+    wrap.appendChild(labeled("Operational status", status))
+    wrap.appendChild(button)
+    return wrap
+  }
+
+  function noteForm(body, tasks) {
+    const wrap = el("div", "controls")
+    const target = taskSelect(tasks)
+    const text = document.createElement("textarea")
+    text.maxLength = 400
+    const button = el("button", "", "Add operational note")
+    button.type = "button"
+    button.addEventListener("click", function () {
+      const chosen = tasks[Number(target.value)] || { id: payload.workspaceId, evidenceIds: [] }
+      postDesk(body, { command: "note", actorRole: "technical_support", targetType: chosen.id === payload.workspaceId ? "workspace" : "action", targetId: chosen.id, text: text.value, evidenceIds: [], status: "", dueAt: null })
+    })
+    wrap.appendChild(labeled("Note target", target))
+    wrap.appendChild(labeled("Note", text))
+    wrap.appendChild(button)
+    return wrap
+  }
+
+  function blockerForm(body, tasks) {
+    const wrap = el("div", "controls")
+    const target = taskSelect(tasks)
+    const text = document.createElement("textarea")
+    text.maxLength = 400
+    const button = el("button", "", "Create blocker")
+    button.type = "button"
+    button.addEventListener("click", function () {
+      const chosen = tasks[Number(target.value)]
+      if (!chosen || !(chosen.evidenceIds || []).length) {
+        showBanner("A blocker needs an item that already has evidence.")
+        return
+      }
+      postDesk(body, { command: "blocker", actorRole: "technical_support", targetType: "action", targetId: chosen.id, text: text.value, evidenceIds: chosen.evidenceIds.slice(0, 1), status: "", dueAt: null })
+    })
+    wrap.appendChild(labeled("Blocker target", target))
+    wrap.appendChild(labeled("Blocker", text))
+    wrap.appendChild(button)
+    return wrap
+  }
+
+  function followForm(body, tasks) {
+    const wrap = el("div", "controls")
+    const target = taskSelect(tasks)
+    const text = document.createElement("textarea")
+    text.maxLength = 400
+    const due = document.createElement("input")
+    due.placeholder = "Optional fictional due date"
+    const button = el("button", "", "Create follow-up")
+    button.type = "button"
+    button.addEventListener("click", function () {
+      const chosen = tasks[Number(target.value)]
+      if (!chosen) return
+      postDesk(body, { command: "follow_up", actorRole: "technical_support", targetType: "responsibility", targetId: chosen.id, text: text.value, evidenceIds: [], status: "", dueAt: due.value || null })
+    })
+    wrap.appendChild(labeled("Follow-up target", target))
+    wrap.appendChild(labeled("Follow-up", text))
+    wrap.appendChild(labeled("Optional due date", due))
+    wrap.appendChild(button)
+    return wrap
+  }
+
+  function blockerLine(body, item) {
+    const wrap = el("article", "activity")
+    wrap.appendChild(el("p", "", "Blocker on " + item.targetId + ". " + item.text + " Proposed role " + item.role + ". Evidence " + item.evidenceIds.join(", ") + "."))
+    const button = el("button", "", "Address blocker")
+    button.type = "button"
+    button.addEventListener("click", function () {
+      postDesk(body, { command: "address_blocker", actorRole: item.role, targetType: "blocker", targetId: item.deskId, text: "", evidenceIds: [], status: "", dueAt: null })
+    })
+    wrap.appendChild(button)
+    return wrap
+  }
+
+  function followLine(body, item) {
+    const wrap = el("article", "activity")
+    wrap.appendChild(el("p", "", "Follow-up on " + item.targetId + ". " + item.text + (item.dueAt ? " Due " + item.dueAt + "." : " No due date was supplied.")))
+    const button = el("button", "", "Complete follow-up")
+    button.type = "button"
+    button.addEventListener("click", function () {
+      postDesk(body, { command: "complete_follow_up", actorRole: item.role, targetType: "follow_up", targetId: item.deskId, text: "", evidenceIds: [], status: "", dueAt: null })
+    })
+    wrap.appendChild(button)
+    return wrap
+  }
+
+  function taskSelect(tasks) {
+    const select = el("select")
+    tasks.forEach(function (task, index) {
+      const option = el("option", "", task.label + " (" + task.status.replace(/_/g, " ") + ")")
+      option.value = String(index)
+      select.appendChild(option)
+    })
+    return select
+  }
+
+  function postDesk(body, fields) {
+    showBanner("Recording an operational item. This does not change concern disposition or closure.")
+    return fetch("/api/desk", {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({
+        workspaceId: payload.workspaceId,
+        expectedRevision: body.revision,
+        requestId: requestId(),
+        command: fields.command,
+        actorRole: fields.actorRole,
+        targetType: fields.targetType,
+        targetId: fields.targetId,
+        text: fields.text,
+        evidenceIds: fields.evidenceIds,
+        status: fields.status,
+        dueAt: fields.dueAt,
+      }),
+    }).then(function (response) { return response.json() }).then(function (result) {
+      if (!result.ok) showBanner("The operational record was not saved. " + (result.errors || []).join(" "))
+      else showBanner("Recorded " + result.deskId + ". Closure readiness is unchanged by this record.")
+      return loadLifecycle(payload.workspaceId)
+    })
+  }
+
+  function appendLater(revision) {
+    showBanner("Appending a later fictional status. This is not a writeback to Salesforce or Jira.")
+    return fetch("/api/evidence", {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ workspaceId: payload.workspaceId, expectedRevision: revision, requestId: requestId() }),
+    }).then(function (response) { return response.json() }).then(function (result) {
+      if (!result.ok) showBanner("Later evidence was not appended. " + (result.errors || []).join(" "))
+      else showBanner("Later fictional evidence was appended. The earlier assessment snapshot was kept.")
+      if (result.ok && result.files) applyWorkspace(result, true)
+      return loadLifecycle(payload.workspaceId)
+    })
   }
 
   function renderIntelligence(record) {
