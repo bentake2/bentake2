@@ -540,7 +540,7 @@ test("P2-R05 HTTP duplicate submission, isolation, and rejected client fields", 
     const script = fs.readFileSync(path.join(root, "demo-ui", "public", "app.js"), "utf8")
     assert.match(page, /not authenticated organizational authority/)
     assert.match(script, /The page does not decide/)
-    assert.match(page, /v0\.2 fictional workspace/)
+    assert.match(page, /v0\.3 fictional workspace/)
   } finally {
     child.kill()
   }

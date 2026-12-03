@@ -56,6 +56,8 @@
     { id: "lifecycle", label: "Lifecycle and closure" },
     { id: "reports", label: "Reporting center" },
     { id: "history", label: "Agency history" },
+    { id: "integrations", label: "Integration Center" },
+    { id: "actions", label: "Action Required" },
   ]
 
   const SECTIONS = [

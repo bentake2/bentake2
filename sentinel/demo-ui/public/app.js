@@ -64,6 +64,8 @@
     if (id === "directory") loadWorkspaces().catch(function () { showBanner("The workspace directory could not be loaded from the local server.", "error") })
     if (id === "overview") renderOverviewPanel()
     if (id === "history") renderAgencyHistory(lifecycleBody)
+    if (id === "integrations") loadIntegrations()
+    if (id === "actions") loadInterventions()
     if (payload && payload.mode !== "coordination") paintScenario(id)
   }
 
@@ -1294,6 +1296,57 @@
       resumeButton.disabled = false
     })
   })
+
+  function providerLine(card) {
+    const article = el("article", "card")
+    article.appendChild(el("h2", "", card.label))
+    article.appendChild(el("p", "", "Mode: " + card.mode + ". Method: " + card.method + ". Runtime: standalone."))
+    article.appendChild(el("p", "", "MCP client: " + (card.mcpClient || "not registered").replaceAll("_", " ") + ". Live reads stay disabled."))
+    article.appendChild(el("p", "", "Status: " + card.connectionState.replaceAll("_", " ") + ". Authorization: " + card.authorizationStatus.replaceAll("_", " ") + "."))
+    article.appendChild(el("p", "", "Last attempt: " + (card.lastAttemptAt || "none") + ". Last success: " + (card.lastSuccessAt || "none") + ". Freshness: " + card.freshness + "."))
+    if (card.blocker) article.appendChild(el("p", "callout caution", card.blocker))
+    article.appendChild(el("p", "muted", card.connectionState === "connected" ? "Connected." : "This card is not a verified live connection."))
+    return article
+  }
+
+  function loadIntegrations() {
+    const cards = document.querySelector("#integration-cards")
+    const jobs = document.querySelector("#integration-jobs")
+    if (!cards || !jobs) return
+    fetch("/api/integrations").then(function (response) { return response.json() }).then(function (body) {
+      cards.replaceChildren()
+      jobs.replaceChildren()
+      ;(body.providers || []).forEach(function (card) { cards.appendChild(providerLine(card)) })
+      if (!(body.jobs || []).length) jobs.appendChild(el("p", "empty", "No background jobs yet."))
+      ;(body.jobs || []).forEach(function (job) {
+        jobs.appendChild(el("p", "", job.jobId + " " + job.providerId + " " + job.status + " " + (job.outcome || "pending") + (job.error ? " " + job.error : "")))
+      })
+    }).catch(function () {
+      showBanner("The integration center could not be loaded from the local server.", "error")
+    })
+  }
+
+  function loadInterventions() {
+    const list = document.querySelector("#intervention-list")
+    if (!list) return
+    fetch("/api/interventions").then(function (response) { return response.json() }).then(function (body) {
+      list.replaceChildren()
+      const open = body.interventions || []
+      if (!open.length) list.appendChild(el("p", "empty", "No open intervention."))
+      open.forEach(function (item) {
+        const article = el("article", "card")
+        article.appendChild(el("h2", "", item.interventionId))
+        article.appendChild(el("p", "", item.reason))
+        article.appendChild(el("p", "", "Blocker: " + item.blocker))
+        article.appendChild(el("p", "", "Minimum action: " + item.minimumAction))
+        article.appendChild(el("p", "", "Continues: " + item.continues))
+        article.appendChild(el("p", "", "Resumes: " + item.resumes))
+        list.appendChild(article)
+      })
+    }).catch(function () {
+      showBanner("Action Required could not be loaded from the local server.", "error")
+    })
+  }
 
   runButton.addEventListener("click", function () {
     runButton.disabled = true

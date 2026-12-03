@@ -7,7 +7,7 @@ const { test, before, after } = require("node:test")
 const view = require("../demo-ui/public/view.js")
 
 const root = path.join(__dirname, "..")
-const VIEWS = ["overview", "directory", "intelligence", "desk", "responsibilities", "sources", "lifecycle", "reports", "history"]
+const VIEWS = ["overview", "directory", "intelligence", "desk", "responsibilities", "sources", "lifecycle", "reports", "history", "integrations", "actions"]
 let child = null
 let port = 0
 let csrfToken = ""
@@ -72,7 +72,7 @@ after(() => {
   if (child) child.kill()
 })
 
-test("the shell exposes nine dedicated views", () => {
+test("the shell exposes the dedicated operational views", () => {
   assert.deepEqual(view.APP_VIEWS.map((item) => item.id), VIEWS)
   const page = fs.readFileSync(path.join(root, "demo-ui", "public", "index.html"), "utf8")
   for (const id of VIEWS) assert.match(page, new RegExp('id="view-' + id + '"'))
