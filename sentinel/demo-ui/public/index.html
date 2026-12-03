@@ -13,7 +13,7 @@
         <span class="mark">S</span>
         <span>
           <strong>Project Sentinel</strong>
-          <small>v0.2 fictional workspace</small>
+          <small>v0.3 fictional workspace</small>
         </span>
       </div>
       <div id="shell-context" class="context">
@@ -111,6 +111,16 @@
       </section>
       <section id="view-history" data-view="history" hidden>
         <div id="agency-history" class="stack"></div>
+      </section>
+      <section id="view-integrations" data-view="integrations" hidden>
+        <p class="control-note">Synthetic providers run inside this application. A live connection is shown only after that connection has been verified. Gate 2 stays open.</p>
+        <div id="integration-cards" class="stack"></div>
+        <h2>Background jobs</h2>
+        <div id="integration-jobs" class="stack"></div>
+      </section>
+      <section id="view-actions" data-view="actions" hidden>
+        <p class="control-note">Action Required lists open interventions. Repeated requests stay as one item. Do not paste a token or password here.</p>
+        <div id="intervention-list" class="stack"></div>
       </section>
       <main id="main" hidden></main>
     </div>

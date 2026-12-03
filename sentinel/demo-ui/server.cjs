@@ -8,6 +8,7 @@ const crypto = require("crypto")
 const { assertNodeVersion } = require("../dist/guard.js")
 const { run } = require("../dist/engine.js")
 const { AGENCIES, appendLaterEvidence, attachProfile, configureSources, createWorkspace, generateReport, listWorkspaceSummaries, loadProfiles, previewActivities, readSavedReport, resumeWorkspace, saveNewSnapshot, submitAct, submitDesk } = require("../dist/workspace.js")
+const { cancelJob, configureProvider, disableProvider, enqueueSync, integrationView, runDueJobs } = require("../dist/integration.js")
 
 const CSRF = crypto.randomBytes(32).toString("hex")
 
@@ -276,6 +277,11 @@ function handle(req, res) {
     sendJson(res, 200, { profiles: loadProfiles(), csrfToken: CSRF })
     return
   }
+  if (req.method === "GET" && (pathname === "/api/integrations" || pathname === "/api/jobs" || pathname === "/api/interventions")) {
+    const view = integrationView(WORKSPACES, new Date().toISOString())
+    sendJson(res, 200, { ok: true, fictional: true, liveConnected: false, ...view, csrfToken: CSRF })
+    return
+  }
   if (req.method === "GET" && pathname === "/api/activities") {
     const url = new URL(req.url || "/", "http://127.0.0.1")
     const workspaceId = url.searchParams.get("workspaceId") || ""
@@ -483,7 +489,80 @@ function handle(req, res) {
     })
     return
   }
+  if (req.method === "POST" && pathname === "/api/integrations/mode") {
+    readExact(req, res, ["providerId", "mode"], [], (body) => {
+      if (typeof body.providerId !== "string" || typeof body.mode !== "string") {
+        sendJson(res, 400, { ok: false, errors: ["provider mode is invalid"] })
+        return
+      }
+      const result = configureProvider(WORKSPACES, body.providerId, body.mode)
+      sendJson(res, result.ok ? 200 : 403, result)
+    })
+    return
+  }
+  if (req.method === "POST" && pathname === "/api/integrations/disable") {
+    readExact(req, res, ["providerId"], [], (body) => {
+      if (typeof body.providerId !== "string") {
+        sendJson(res, 400, { ok: false, errors: ["provider is invalid"] })
+        return
+      }
+      sendJson(res, 200, disableProvider(WORKSPACES, body.providerId))
+    })
+    return
+  }
+  if (req.method === "POST" && pathname === "/api/integrations/sync") {
+    readExact(req, res, ["workspaceId", "providerId", "requestId"], ["partial"], (body) => {
+      if (typeof body.workspaceId !== "string" || typeof body.providerId !== "string" || typeof body.requestId !== "string" || (body.partial !== undefined && typeof body.partial !== "boolean")) {
+        sendJson(res, 400, { ok: false, errors: ["sync request is invalid"] })
+        return
+      }
+      const context = workspaceContext(body.workspaceId)
+      if (!context.ok) {
+        sendJson(res, 422, context)
+        return
+      }
+      const asOf = new Date().toISOString()
+      const queued = enqueueSync(WORKSPACES, {
+        providerId: body.providerId,
+        workspaceId: body.workspaceId,
+        agencyId: context.agencyId,
+        identityConfirmed: context.identityConfirmed,
+        requestId: body.requestId,
+        partial: body.partial === true,
+        asOf,
+      })
+      if (!queued.ok) {
+        sendJson(res, 403, queued)
+        return
+      }
+      runDueJobs(WORKSPACES, asOf)
+      const view = integrationView(WORKSPACES, asOf)
+      sendJson(res, 200, { ok: true, job: view.jobs.filter((item) => item.requestId === body.requestId)[0] || queued.job, interventions: view.interventions, liveConnected: false })
+    })
+    return
+  }
+  if (req.method === "POST" && pathname === "/api/jobs/cancel") {
+    readExact(req, res, ["jobId"], [], (body) => {
+      if (typeof body.jobId !== "string") {
+        sendJson(res, 400, { ok: false, errors: ["job id is invalid"] })
+        return
+      }
+      const result = cancelJob(WORKSPACES, body.jobId)
+      sendJson(res, result.ok ? 200 : 409, result)
+    })
+    return
+  }
   send(res, 404, "not found")
+}
+
+function workspaceContext(workspaceId) {
+  if (!/^ws-[a-f0-9]{16}$/.test(workspaceId)) return { ok: false, errors: ["workspace id is invalid"] }
+  const preview = previewActivities(WORKSPACES, workspaceId)
+  if (!preview.ok || !preview.state) return { ok: false, errors: preview.errors && preview.errors.length ? preview.errors : ["workspace is unavailable"] }
+  const file = path.join(WORKSPACES, workspaceId, "workspace.json")
+  const journal = JSON.parse(fs.readFileSync(file, "utf8"))
+  const lifecycle = preview.state.lifecycle || {}
+  return { ok: true, errors: [], agencyId: typeof journal.agencyId === "string" ? journal.agencyId : "", identityConfirmed: lifecycle.identity === "completed" }
 }
 
 function statusFor(result) {
@@ -619,6 +698,15 @@ function listen() {
   assertNodeVersion()
   if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535) throw new Error("invalid port")
   const server = createDemoServer()
+  if (process.env.SENTINEL_BACKGROUND !== "0") {
+    setInterval(() => {
+      try {
+        runDueJobs(WORKSPACES, new Date().toISOString())
+      } catch (error) {
+        process.stderr.write("background job tick failed\n")
+      }
+    }, 15000)
+  }
   server.listen(PORT, HOST, () => {
     const address = server.address()
     process.stdout.write("listening http://127.0.0.1:" + address.port + "/\n")
