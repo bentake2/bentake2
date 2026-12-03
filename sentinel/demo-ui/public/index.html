@@ -16,53 +16,101 @@
           <small>v0.2 fictional workspace</small>
         </span>
       </div>
-      <nav id="nav" aria-label="Workspace sections"></nav>
+      <div id="shell-context" class="context">
+        <p id="shell-agency">No agency selected</p>
+        <p id="shell-workspace">No workspace open</p>
+        <p id="shell-stage">No lifecycle stage</p>
+      </div>
+      <p class="gate">Fictional data. Gate 2 is open.</p>
+      <nav id="nav" aria-label="Application"></nav>
     </aside>
     <div class="workspace">
       <header class="topbar">
         <div>
-          <p class="eyebrow">Escalation demonstration</p>
-          <h1>Operational workspace</h1>
+          <p class="eyebrow">Fictional data · Gate 2 open</p>
+          <h1 id="view-title">Workspace directory</h1>
         </div>
-        <p id="run-meta" class="run-meta">No run yet</p>
+        <p id="run-meta" class="run-meta">No workspace open</p>
       </header>
-      <div id="banner" class="banner" role="status">Fictional demonstration. Select a scenario and run the playbook. No operational result is shown until the engine returns one.</div>
-      <section class="controls">
-        <label>
-          Agency and scenario
-          <select id="scenario"></select>
-        </label>
-        <button id="run" type="button">Run Sentinel Playbook</button>
-        <button id="resume" type="button">Resume saved workspace</button>
-        <button id="directory-back" type="button" hidden>Workspace directory</button>
-        <p class="control-note">Run saves the selected fictional scenario as a new workspace. The server assigns the workspace id. The fixture id is not reused. Open recomputes that workspace. Neither button creates a live approval.</p>
+      <div id="banner" class="banner" role="status">Fictional demonstration. Open a workspace or create one. No operational result is shown until the engine returns one.</div>
+
+      <section id="view-directory" data-view="directory">
+        <div class="toolbar">
+          <label>
+            Agency candidate
+            <select id="agency"></select>
+          </label>
+          <button id="create" type="button">New Workspace</button>
+          <p class="control-note">New Workspace starts preliminary coordination. Choosing a candidate does not confirm identity, and it does not copy an activation, approval, closure, or standing decision.</p>
+        </div>
+        <div class="toolbar">
+          <label>
+            Read-only demonstration
+            <select id="scenario"></select>
+          </label>
+          <button id="run" class="secondary" type="button">Run fictional demonstration</button>
+          <button id="resume" class="secondary" type="button">Resume saved demonstration</button>
+          <p class="control-note">A demonstration is read-only. It is not an interactive escalation and it is not counted as formal escalation history. The server assigns the workspace id.</p>
+        </div>
+        <section class="panel">
+          <div class="toolbar compact">
+            <label>
+              Search
+              <input id="directory-search" type="search" placeholder="Agency, workspace, or dataset">
+            </label>
+            <label>
+              Mode
+              <select id="directory-mode">
+                <option value="all">All modes</option>
+                <option value="coordination">Interactive</option>
+                <option value="scenario">Demonstration</option>
+              </select>
+            </label>
+            <label>
+              Sort
+              <select id="directory-sort">
+                <option value="recent">Newest first</option>
+                <option value="agency">Agency</option>
+                <option value="workspace">Workspace id</option>
+              </select>
+            </label>
+          </div>
+          <p class="muted">Directory rows are local files. They are not a formal escalation count, a production ledger, or an archive.</p>
+          <div id="workspace-list"></div>
+        </section>
       </section>
-      <section class="controls">
-        <label>
-          Agency candidate
-          <select id="agency"></select>
-        </label>
-        <button id="create" type="button">New Workspace</button>
-        <p class="control-note">New Workspace starts preliminary coordination for that fictional candidate. Choosing a candidate does not confirm identity, and it does not copy an activation, approval, closure, or standing decision. The identifier comes from the server.</p>
+
+      <section id="view-overview" data-view="overview" hidden>
+        <div id="overview"></div>
       </section>
-      <section id="lifecycle" class="panel" hidden>
-        <h2>Interactive lifecycle</h2>
-        <p id="stage" class="callout">No workspace is open.</p>
-        <p class="control-note">Fictional role selection is not authenticated organizational authority. The page sends the attempt. The engine applies or refuses it. A disabled control is not the server check.</p>
-        <div id="profile-box"></div>
-        <div id="sources" class="stack"></div>
+      <section id="view-intelligence" data-view="intelligence" hidden>
         <div id="intelligence" class="stack"></div>
-        <div id="desk" class="stack"></div>
-        <div id="reports" class="stack"></div>
-        <div id="handoff-note"></div>
-        <div id="activities" class="stack"></div>
-        <h3>Decision history</h3>
-        <div id="decisions"></div>
+        <div id="engine-intelligence" class="stack"></div>
       </section>
-      <section id="directory" class="panel directory">
-        <h2>Workspace directory</h2>
-        <p class="muted">Each escalation keeps its own local fictional file. Opening one does not open the other. These files are not a production ledger or an archive.</p>
-        <div id="workspace-list"></div>
+      <section id="view-desk" data-view="desk" hidden>
+        <div id="desk" class="stack"></div>
+      </section>
+      <section id="view-responsibilities" data-view="responsibilities" hidden>
+        <div id="responsibilities" class="stack"></div>
+      </section>
+      <section id="view-sources" data-view="sources" hidden>
+        <div id="profile-box"></div>
+        <div id="sources" class="source-grid"></div>
+        <div id="engine-sources" class="stack"></div>
+      </section>
+      <section id="view-lifecycle" data-view="lifecycle" hidden>
+        <p id="stage" class="callout">No workspace is open.</p>
+        <p class="control-note">Fictional role selection is not authenticated organizational authority. The page sends the attempt. The engine applies or refuses it. A disabled control is not the server check. Standing is separate from closure.</p>
+        <div id="handoff-note"></div>
+        <div id="activities" class="activity-grid"></div>
+        <h2>Decision history</h2>
+        <div id="decisions" class="stack"></div>
+      </section>
+      <section id="view-reports" data-view="reports" hidden>
+        <div id="reports" class="stack"></div>
+      </section>
+      <section id="view-history" data-view="history" hidden>
+        <div id="agency-history" class="stack"></div>
       </section>
       <main id="main" hidden></main>
     </div>

@@ -29,6 +29,13 @@
     confirmed: "Confirmed",
     proposed: "Proposed",
     not_proposed: "Not proposed",
+    manual_activation: "Activate the playbook",
+    identity_confirmation: "Confirm identity",
+    urgent_handoff_acceptance: "Accept urgent handoff",
+    formal_escalation_approval: "Approve formal escalation",
+    satisfaction_review: "Record satisfaction review",
+    closure_decision: "Record closure decision",
+    standing_determination: "Record standing",
     conditional_acceptance: "Conditional acceptance",
     satisfied: "Satisfied",
     dissatisfied: "Dissatisfied",
@@ -38,6 +45,18 @@
     if (value === null || value === undefined || value === "") return "Unavailable"
     return LABELS[value] || String(value)
   }
+
+  const APP_VIEWS = [
+    { id: "overview", label: "Overview" },
+    { id: "directory", label: "Workspace directory" },
+    { id: "intelligence", label: "Intelligence assessment" },
+    { id: "desk", label: "Operational desk" },
+    { id: "responsibilities", label: "Stakeholder responsibilities" },
+    { id: "sources", label: "Evidence sources" },
+    { id: "lifecycle", label: "Lifecycle and closure" },
+    { id: "reports", label: "Reporting center" },
+    { id: "history", label: "Agency history" },
+  ]
 
   const SECTIONS = [
     { id: "overview", label: "Escalation overview", file: "" },
@@ -208,6 +227,7 @@
       activated: activation.indexOf("Activated: fictional simulation") !== -1 ? "fictional simulation" : activation.indexOf("Activated: not activated") !== -1 ? "not activated" : "",
       readiness: firstMatch(readiness, /Ready: ([^\s.]+)/),
       standingLine: (standing.match(/Ordinary support is .+$/m) || [""])[0] || (standing.match(/A positive good-standing determination is .+$/m) || [""])[0] || "",
+      workaroundLine: firstMatch(standing, /Workaround validation: (.+)/),
       standingDecision: firstMatch(standing, /Positive good-standing in the simulation: (not supported|supported)/),
       openDefect: firstMatch(standing, /Open defect, not a resolution: (.+)/),
       banner: firstMatch(activation || assessment || standing || "", /^(FICTIONAL DATA\..*)$/m),
@@ -220,6 +240,27 @@
     const line = firstMatch(index, /Unresolved decisions: (.+)/)
     if (!line) return []
     return line.split(",").map(function (item) { return item.trim() }).filter(Boolean)
+  }
+
+  function filterDirectory(rows, query, mode) {
+    const text = String(query || "").trim().toLowerCase()
+    return (rows || []).filter(function (row) {
+      if (mode && mode !== "all" && row.mode !== mode) return false
+      if (!text) return true
+      const hay = [row.workspaceId, row.agencyId, row.fixtureId, row.mode, row.revision, row.lastActivity, row.createdAt].join(" ").toLowerCase()
+      return hay.indexOf(text) !== -1
+    })
+  }
+
+  function sortDirectory(rows, key) {
+    const copy = (rows || []).slice()
+    copy.sort(function (left, right) {
+      if (key === "agency") return String(left.agencyId).localeCompare(String(right.agencyId)) || String(left.workspaceId).localeCompare(String(right.workspaceId))
+      if (key === "workspace") return String(left.workspaceId).localeCompare(String(right.workspaceId))
+      const byTime = String(right.createdAt || "").localeCompare(String(left.createdAt || ""))
+      return byTime || String(left.workspaceId).localeCompare(String(right.workspaceId))
+    })
+    return copy
   }
 
   function unavailable(stoppingPoint) {
@@ -287,7 +328,10 @@
   return {
     LABELS,
     label,
+    APP_VIEWS,
     SECTIONS,
+    filterDirectory,
+    sortDirectory,
     parseCases,
     parseJira,
     parseActions,
