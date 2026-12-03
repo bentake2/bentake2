@@ -1,6 +1,8 @@
+import * as fs from "fs"
+import * as path from "path"
 import { assertNodeVersion, installOfflineGuard } from "./guard"
 import { run } from "./engine"
-import { appendLaterEvidence, attachProfile, configureSources, defaultWorkspaceRoot, previewActivities, recoverPreservedP5, resumeWorkspace, rollbackToP3, saveSnapshot, submitAct, submitDesk } from "./workspace"
+import { appendLaterEvidence, attachProfile, configureSources, defaultWorkspaceRoot, generateReport, previewActivities, readSavedReport, recoverPreservedP5, recoverPreservedP6, resumeWorkspace, rollbackToP3, rollbackToP5, saveSnapshot, submitAct, submitDesk } from "./workspace"
 
 function arg(name: string): string {
   const index = process.argv.indexOf(name)
@@ -42,7 +44,45 @@ function main(): void {
       intelligence: state.intelligence,
       coverage: preview.sources,
       desk: preview.desk,
+      cutoffs: preview.cutoffs,
+      savedReports: preview.savedReports,
     }) + "\n")
+    return
+  }
+  if (present("--report-type")) {
+    const generated = generateReport(root, workspace, {
+      expectedRevision: arg("--report-revision"),
+      requestId: arg("--report-request"),
+      reportType: arg("--report-type"),
+      cutoff: arg("--report-cutoff"),
+    })
+    if (!generated.ok) {
+      for (const error of generated.errors) process.stderr.write(error + "\n")
+      process.exit(1)
+    }
+    const filename = generated.reportId + ".md"
+    if (!/^rpt-[0-9]{4}\.md$/.test(filename)) throw new Error("report export name is invalid")
+    fs.mkdirSync(outRoot, { recursive: true })
+    fs.writeFileSync(path.join(outRoot, filename), generated.content)
+    process.stdout.write(JSON.stringify({
+      ok: true,
+      reportId: generated.reportId,
+      reportType: generated.reportType,
+      cutoff: generated.cutoff,
+      status: generated.status,
+      revision: generated.revision,
+      idempotent: generated.idempotent,
+      content: generated.content,
+    }) + "\n")
+    return
+  }
+  if (present("--read-report")) {
+    const opened = readSavedReport(root, workspace, arg("--read-report"))
+    if (!opened.ok) {
+      for (const error of opened.errors) process.stderr.write(error + "\n")
+      process.exit(1)
+    }
+    process.stdout.write(opened.content)
     return
   }
   if (present("--dataset")) {
@@ -56,6 +96,14 @@ function main(): void {
   }
   if (present("--recover-p5")) {
     writeResult(recoverPreservedP5(root, workspace))
+    return
+  }
+  if (present("--rollback-p5")) {
+    writeResult(rollbackToP5(root, workspace))
+    return
+  }
+  if (present("--recover-p6")) {
+    writeResult(recoverPreservedP6(root, workspace))
     return
   }
   if (present("--later-evidence")) {

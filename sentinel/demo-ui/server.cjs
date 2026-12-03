@@ -7,7 +7,7 @@ const path = require("path")
 const crypto = require("crypto")
 const { assertNodeVersion } = require("../dist/guard.js")
 const { run } = require("../dist/engine.js")
-const { AGENCIES, appendLaterEvidence, attachProfile, configureSources, createWorkspace, listWorkspaceSummaries, loadProfiles, previewActivities, resumeWorkspace, saveNewSnapshot, submitAct, submitDesk } = require("../dist/workspace.js")
+const { AGENCIES, appendLaterEvidence, attachProfile, configureSources, createWorkspace, generateReport, listWorkspaceSummaries, loadProfiles, previewActivities, readSavedReport, resumeWorkspace, saveNewSnapshot, submitAct, submitDesk } = require("../dist/workspace.js")
 
 const CSRF = crypto.randomBytes(32).toString("hex")
 
@@ -74,6 +74,20 @@ function send(res, status, body, type) {
 
 function sendJson(res, status, value) {
   send(res, status, JSON.stringify(value), "application/json; charset=utf-8")
+}
+
+function sendDownload(res, reportId, body) {
+  const payload = Buffer.from(body)
+  res.writeHead(200, {
+    "Content-Type": "text/markdown; charset=utf-8",
+    "Content-Length": payload.length,
+    "Content-Disposition": "attachment; filename=\"" + reportId + ".md\"",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'none'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Referrer-Policy": "no-referrer",
+  })
+  res.end(payload)
 }
 
 function loopback(req) {
@@ -370,6 +384,35 @@ function handle(req, res) {
         return
       }
       sendJson(res, 200, packWorkspace(attached, attached.workspaceId))
+    })
+    return
+  }
+  if (req.method === "GET" && pathname === "/api/report") {
+    const url = new URL(req.url || "/", "http://127.0.0.1")
+    const opened = readSavedReport(WORKSPACES, url.searchParams.get("workspaceId") || "", url.searchParams.get("reportId") || "")
+    sendJson(res, opened.ok ? 200 : 404, opened)
+    return
+  }
+  if (req.method === "GET" && pathname === "/api/report/export") {
+    const url = new URL(req.url || "/", "http://127.0.0.1")
+    const reportId = url.searchParams.get("reportId") || ""
+    const opened = readSavedReport(WORKSPACES, url.searchParams.get("workspaceId") || "", reportId)
+    if (!opened.ok) {
+      sendJson(res, 404, { ok: false, errors: opened.errors })
+      return
+    }
+    sendDownload(res, opened.reportId, opened.content)
+    return
+  }
+  if (req.method === "POST" && pathname === "/api/report") {
+    readExact(req, res, ["workspaceId", "expectedRevision", "requestId", "reportType", "cutoff"], [], (body) => {
+      const generated = generateReport(WORKSPACES, body.workspaceId, {
+        expectedRevision: body.expectedRevision,
+        requestId: body.requestId,
+        reportType: body.reportType,
+        cutoff: body.cutoff,
+      })
+      sendJson(res, generated.ok ? 200 : statusFor(generated), generated)
     })
     return
   }
