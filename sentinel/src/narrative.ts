@@ -820,3 +820,84 @@ export function indexDocument(facts: ReportFacts, runId: string, stopping: strin
     "",
   ].join("\n")
 }
+
+export interface SavedReportInput {
+  reportType: string
+  cutoff: string
+  workspaceId: string
+  agencyId: string
+  body: string
+  deskLines: string[]
+  decisionLines: string[]
+  concernLines: string[]
+  limitation: string
+  closed: boolean
+  proposerId: string
+  proposerVersion: string
+}
+
+export function concernsReport(rows: Array<{ id: string; disposition: string; reason: string }>, cutoff: string): string {
+  const groups = ["resolved", "mitigated", "transferred", "outstanding", "unknown"]
+  const lines = ["Concerns at " + cutoff + ". A disposition is computed from fictional evidence, not from an operator task status.", ""]
+  for (const name of groups) {
+    const found = rows.filter((row) => row.disposition === name)
+    lines.push(name + ": " + (found.length === 0 ? "none" : found.map((row) => row.id + " (" + row.reason + ")").join("; ")) + ".")
+  }
+  return lines.join("\n")
+}
+
+export function agencyHistoryReport(input: {
+  agencyId: string
+  verifiedFormal: string[]
+  unknownCoverage: number
+  simulatedFormal: string[]
+  reopened: string[]
+  preliminary: string[]
+  demonstrations: string[]
+  routineNote: string
+}): string {
+  return [
+    "Agency escalation history for " + input.agencyId + ".",
+    "This is not an annual production total and it does not resolve MG-4.",
+    "Verified formal source records: " + (input.verifiedFormal.join(", ") || "none") + ". Count: " + String(input.verifiedFormal.length) + ".",
+    "Source records whose coverage is not cited: " + String(input.unknownCoverage) + ".",
+    "Actual total: unknown. The verified count is a minimum, not a complete year.",
+    "Simulated formal approvals in coordination workspaces, listed separately and not added to the source total: " + (input.simulatedFormal.join(", ") || "none") + ".",
+    "Reopened source records: " + (input.reopened.join(", ") || "none") + ".",
+    "Preliminary coordination workspaces, not formal escalations: " + (input.preliminary.join(", ") || "none") + ".",
+    "Read-only demonstration scenarios, not counted: " + (input.demonstrations.join(", ") || "none") + ".",
+    input.routineNote,
+    "Repeated demonstration runs do not increase the verified formal count.",
+    "Escalation frequency does not block urgent support coordination.",
+  ].join("\n")
+}
+
+export function composeSavedReport(input: SavedReportInput): { content: string; status: "draft" | "simulated" } {
+  const status = input.reportType === "final" && input.closed ? "simulated" : "draft"
+  const closureLine = input.closed
+    ? "Fictional closure decision: applied in the simulation. Production closure remains unresolved. This is not a successful production close."
+    : "Fictional closure decision: not applied. This report is a draft and does not record a completed escalation."
+  const content = [
+    "Report availability is not operational completion.",
+    "Workspace " + input.workspaceId + ". Agency " + input.agencyId + ".",
+    "Report type: " + input.reportType + ". Requested cutoff: " + input.cutoff + ".",
+    "Proposer " + (input.proposerId || "none") + " " + (input.proposerVersion || "none") + ".",
+    input.limitation,
+    closureLine,
+    "Standing is a separate determination and is not inserted into an earlier cutoff.",
+    "Operator notes and task status are not authoritative source evidence.",
+    "",
+    input.body,
+    "",
+    "## Concerns",
+    input.concernLines.join("\n") || "No concern row was available.",
+    "",
+    "## Operator records at this cutoff",
+    input.deskLines.join("\n") || "No operator record was available at this cutoff.",
+    "",
+    "## Decisions at this cutoff",
+    input.decisionLines.join("\n") || "No decision was recorded at this cutoff.",
+    "",
+  ].join("\n")
+  return { content, status }
+}

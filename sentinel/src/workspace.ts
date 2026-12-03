@@ -47,12 +47,15 @@ import {
   type DeskRequest,
   type DeskView,
 } from "./desk"
+import { agencyHistoryReport, composeSavedReport, concernsReport } from "./narrative"
 import { tripwire } from "./text"
 
 export const WORKSPACE_SCHEMA_P1 = "sentinel.workspace.v0.2.p1"
 export const WORKSPACE_SCHEMA_P2 = "sentinel.workspace.v0.2.p2"
 export const WORKSPACE_SCHEMA = "sentinel.workspace.v0.2.p3"
 export const WORKSPACE_SCHEMA_P5 = "sentinel.workspace.v0.2.p5"
+export const WORKSPACE_SCHEMA_P6 = "sentinel.workspace.v0.2.p6"
+export const REPORT_TYPES = ["executive", "progress", "responsibility", "concerns", "closure_readiness", "final", "historical", "agency_history"]
 export { loadProfiles, POLICY_VERSION }
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/
@@ -146,6 +149,17 @@ export interface ActivityPreview {
   files: Record<string, string>
   sources: SourcePanel[]
   desk: DeskView | null
+  cutoffs: string[]
+  savedReports: SavedReportSummary[]
+}
+
+export interface SavedReportSummary {
+  reportId: string
+  reportType: string
+  cutoff: string
+  sourceRevision: string
+  generatedAt: string
+  status: "draft" | "simulated"
 }
 
 export interface WorkspaceSummary {
@@ -245,7 +259,27 @@ interface ResumeEvent {
   derived: true
 }
 
-type JournalEvent = SnapshotEvent | ReportEvent | ResumeEvent | DecisionEvent | DeskEvent
+interface SavedReportEvent {
+  eventId: string
+  seq: number
+  kind: "saved_report"
+  reportId: string
+  requestId: string
+  reportType: string
+  workspaceId: string
+  sourceRevision: string
+  cutoff: string
+  generatedAt: string
+  policyVersion: string
+  proposerId: string
+  proposerVersion: string
+  snapshotId: string
+  content: string
+  status: "draft" | "simulated"
+  derived: true
+}
+
+type JournalEvent = SnapshotEvent | ReportEvent | ResumeEvent | DecisionEvent | DeskEvent | SavedReportEvent
 
 interface Journal {
   schema: string
@@ -450,7 +484,7 @@ export function submitAct(root: string, workspaceId: string, request: ActRequest
 
 function requestUsed(journal: Journal, requestId: string): boolean {
   return journal.events.some((event) => {
-    if (event.kind === "decision_recorded" || event.kind === "desk_recorded") return event.requestId === requestId
+    if (event.kind === "decision_recorded" || event.kind === "desk_recorded" || event.kind === "saved_report") return event.requestId === requestId
     return event.kind === "source_snapshot" && event.requestId === requestId
   })
 }
@@ -537,6 +571,8 @@ export function previewActivities(root: string, workspaceId: string): ActivityPr
     files: {},
     sources: [],
     desk: null,
+    cutoffs: [],
+    savedReports: [],
   }
   try {
     const id = assertId(workspaceId)
@@ -562,6 +598,8 @@ export function previewActivities(root: string, workspaceId: string): ActivityPr
       files: publicReports(reports, identityApplied(journal)),
       sources: sourcePanels(journal),
       desk: deskView(journal, state),
+      cutoffs: cutoffChoices(snapshot),
+      savedReports: savedReportSummaries(journal),
       }
   } catch (error) {
     return { ...empty, errors: [messageOf(error)] }
@@ -748,6 +786,204 @@ export function readScopedEvidence(root: string, workspaceId: string, suppliedAc
   }
 }
 
+export interface ReportResult {
+  ok: boolean
+  errors: string[]
+  workspaceId: string
+  revision: string
+  reportId: string
+  reportType: string
+  cutoff: string
+  generatedAt: string
+  status: "draft" | "simulated" | ""
+  content: string
+  idempotent: boolean
+  sourceRevision: string
+}
+
+export function generateReport(root: string, workspaceId: string, request: { expectedRevision: string; requestId: string; reportType: string; cutoff: string }): ReportResult {
+  const empty: ReportResult = { ok: false, errors: [], workspaceId, revision: "", reportId: "", reportType: request.reportType || "", cutoff: request.cutoff || "", generatedAt: "", status: "", content: "", idempotent: false, sourceRevision: "" }
+  try {
+    const id = assertId(workspaceId)
+    if (!REQUEST_PATTERN.test(request.requestId)) return { ...empty, errors: ["request id is invalid"] }
+    if (REPORT_TYPES.indexOf(request.reportType) === -1) return { ...empty, errors: ["report type is not allowed"] }
+    const file = workspaceFile(root, id)
+    return withLock(file, () => {
+      const journal = loadExisting(file, id)
+      if (journal.mode !== "coordination") throw new Error("scenario demonstrations do not generate saved reports")
+      if (!identityApplied(journal)) throw new Error("reports wait for identity confirmation")
+      const existing = journal.events.filter((event): event is SavedReportEvent => event.kind === "saved_report" && event.requestId === request.requestId)[0]
+      if (existing) return reportResult(journal, existing, true)
+      if (requestUsed(journal, request.requestId)) throw new Error("request id was already used")
+      if (journal.revision !== request.expectedRevision) throw new Error("revision conflict")
+      const snapshot = latestSnapshot(journal)
+      const choices = cutoffChoices(snapshot)
+      if (choices.indexOf(request.cutoff) === -1) throw new Error("cutoff is not a fictional clock stamp")
+      const decisionsBefore = journal.events.filter((event) => event.kind === "decision_recorded").map((event) => event.eventId)
+      const outRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-report-"))
+      const executed = runPrepared(journal, outRoot, id, "report-" + id, [], request.cutoff)
+      if (!executed.ok) return { ...empty, errors: executed.errors, revision: journal.revision }
+      const decisionsAfter = journal.events.filter((event) => event.kind === "decision_recorded").map((event) => event.eventId)
+      if (decisionsBefore.join() !== decisionsAfter.join()) throw new Error("report generation changed a lifecycle decision")
+      const state = JSON.parse(fs.readFileSync(path.join(executed.outDir, "state.json"), "utf8")) as Record<string, unknown>
+      const saved = composeFromRun(root, journal, state, request.reportType, request.cutoff, snapshot.eventId, executed.outDir)
+      const reportId = "rpt-" + String(journal.events.filter((event) => event.kind === "saved_report").length + 1).padStart(4, "0")
+      const generatedAt = new Date().toISOString()
+      pushEvent(journal, {
+        kind: "saved_report",
+        reportId,
+        requestId: request.requestId,
+        reportType: request.reportType,
+        workspaceId: id,
+        sourceRevision: journal.revision,
+        cutoff: request.cutoff,
+        generatedAt,
+        policyVersion: POLICY_VERSION,
+        proposerId: saved.proposerId,
+        proposerVersion: saved.proposerVersion,
+        snapshotId: snapshot.eventId,
+        content: saved.content,
+        status: saved.status,
+        derived: true,
+      })
+      const committed = commit(file, journal)
+      const stored = committed.events.filter((event): event is SavedReportEvent => event.kind === "saved_report" && event.reportId === reportId)[0]
+      return reportResult(committed, stored, false)
+    })
+  } catch (error) {
+    return { ...empty, errors: [messageOf(error)] }
+  }
+}
+
+export function readSavedReport(root: string, workspaceId: string, reportId: string): ReportResult {
+  const empty: ReportResult = { ok: false, errors: [], workspaceId, revision: "", reportId, reportType: "", cutoff: "", generatedAt: "", status: "", content: "", idempotent: false, sourceRevision: "" }
+  try {
+    const id = assertId(workspaceId)
+    if (!/^rpt-[0-9]{4}$/.test(reportId)) return { ...empty, errors: ["report id is invalid"] }
+    const journal = loadExisting(workspaceFile(root, id), id)
+    const stored = journal.events.filter((event): event is SavedReportEvent => event.kind === "saved_report" && event.reportId === reportId && event.workspaceId === id)[0]
+    if (!stored) return { ...empty, errors: ["report was not found"] }
+    return reportResult(journal, stored, false)
+  } catch (error) {
+    return { ...empty, errors: [messageOf(error)] }
+  }
+}
+
+function reportResult(journal: Journal, stored: SavedReportEvent, idempotent: boolean): ReportResult {
+  return {
+    ok: true,
+    errors: [],
+    workspaceId: journal.workspaceId,
+    revision: journal.revision,
+    reportId: stored.reportId,
+    reportType: stored.reportType,
+    cutoff: stored.cutoff,
+    generatedAt: stored.generatedAt,
+    status: stored.status,
+    content: stored.content,
+    idempotent,
+    sourceRevision: stored.sourceRevision,
+  }
+}
+
+function composeFromRun(root: string, journal: Journal, state: Record<string, unknown>, reportType: string, cutoff: string, snapshotId: string, outDir: string): { content: string; status: "draft" | "simulated"; proposerId: string; proposerVersion: string } {
+  const limit = Date.parse(cutoff)
+  const deskEvents = journal.events.filter((event): event is DeskEvent => event.kind === "desk_recorded" && Date.parse(event.fictionalAt) <= limit)
+  const tasks = applyTaskStatus(tasksFromState(state), deskEvents)
+  const duties = dutiesFromState(state)
+  const deskLines = [
+    ...tasks.map((task) => "Task " + task.id + " category " + task.category + " status " + task.status + " (operator record, not source evidence)."),
+    ...duties.map((duty) => "Responsibility " + duty.duty + " role " + duty.role + " proposed " + String(duty.proposed) + " confirmed " + String(duty.confirmed) + "."),
+    ...notesFrom(deskEvents).map((note) => "Operator note " + note.deskId + ": " + note.text),
+    ...blockersFrom(deskEvents).map((item) => "Blocker " + item.deskId + " status " + item.status + ": " + item.text),
+    ...followUpsFrom(deskEvents).map((item) => "Follow-up " + item.deskId + " status " + item.status + ": " + item.text),
+  ]
+  const decisionLines = journal.events.filter((event): event is DecisionEvent => event.kind === "decision_recorded" && Date.parse(event.at) <= limit && !(reportType === "final" && event.action === "standing_determination")).map((event) => event.outcome + " " + event.action + " " + event.actId + " at " + event.at + (event.refusalReason ? " (" + event.refusalReason + ")" : "") + ".")
+  const rows = Array.isArray(state.concerns) ? state.concerns.filter(isRecord).map((row) => ({
+    id: typeof row.id === "string" ? row.id : "",
+    disposition: typeof row.disposition === "string" ? row.disposition : "",
+    reason: typeof row.reason === "string" ? row.reason : "",
+  })).filter((row) => row.id) : []
+  const intelligence = isRecord(state.intelligence) ? state.intelligence : {}
+  const closure = isRecord(state.closure) ? state.closure : {}
+  const closed = closure.decision === "applied"
+  const body = reportType === "agency_history"
+    ? agencyFacts(root, journal, cutoff)
+    : reportType === "concerns"
+      ? concernsReport(rows, cutoff)
+      : reportType === "historical"
+        ? [readEngineBody(outDir, "assessment.md"), readEngineBody(outDir, "closure-readiness.md"), readEngineBody(outDir, "closure-report.md")].join("\n\n")
+        : readEngineBody(outDir, bodyFile(reportType))
+  const composed = composeSavedReport({
+    reportType,
+    cutoff,
+    workspaceId: journal.workspaceId,
+    agencyId: journal.agencyId,
+    body,
+    deskLines,
+    decisionLines,
+    concernLines: concernsReport(rows, cutoff).split("\n"),
+    limitation: "Requested fictional cutoff " + cutoff + ". Evidence, operator records, and lifecycle acts later than this cutoff were omitted. Source snapshot " + snapshotId + ". Narrative headings keep the engine clock. If a heading names a later clock, this sentence is the boundary; current state was not substituted silently.",
+    closed: reportType === "final" && closed,
+    proposerId: typeof intelligence.proposerId === "string" ? intelligence.proposerId : "",
+    proposerVersion: typeof intelligence.proposerVersion === "string" ? intelligence.proposerVersion : "",
+  })
+  return {
+    content: composed.content,
+    status: composed.status,
+    proposerId: typeof intelligence.proposerId === "string" ? intelligence.proposerId : "",
+    proposerVersion: typeof intelligence.proposerVersion === "string" ? intelligence.proposerVersion : "",
+  }
+}
+
+function bodyFile(reportType: string): string {
+  if (reportType === "executive") return "assessment.md"
+  if (reportType === "progress") return "progress.md"
+  if (reportType === "responsibility") return "ownership.md"
+  if (reportType === "closure_readiness") return "closure-readiness.md"
+  return "closure-report.md"
+}
+
+function readEngineBody(outDir: string, name: string): string {
+  const file = path.join(outDir, name)
+  return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "The narrative writer did not produce " + name + " at this cutoff."
+}
+
+function agencyFacts(root: string, journal: Journal, cutoff: string): string {
+  const limit = Date.parse(cutoff)
+  const simulated: string[] = []
+  const preliminary: string[] = []
+  const demonstrations: string[] = []
+  for (const item of listWorkspaceSummaries(root)) {
+    if (item.agencyId !== journal.agencyId) continue
+    if (item.mode === "scenario") {
+      demonstrations.push(item.workspaceId)
+      continue
+    }
+    const other = loadExisting(workspaceFile(root, item.workspaceId), item.workspaceId)
+    const formal = other.events.some((event) => event.kind === "decision_recorded" && event.action === "formal_escalation_approval" && event.outcome === "applied" && Date.parse(event.at) <= limit)
+    if (formal) simulated.push(item.workspaceId)
+    else preliminary.push(item.workspaceId)
+  }
+  const snapshot = latestSnapshot(journal)
+  const filtered = filterSnapshotFiles(snapshot.files, cutoff)
+  const history = filtered["history.json"]
+  const records = isRecord(history) && Array.isArray(history.records) ? history.records.filter(isRecord) : []
+  const verified = records.filter((row) => row.kind === "formal" && row.coverageNote === "cited" && typeof row.historyId === "string").map((row) => String(row.historyId))
+  const unknownCoverage = records.filter((row) => row.coverageNote !== "cited").length
+  const reopened = records.filter((row) => (row.kind === "reopening" || row.kind === "reopened") && typeof row.historyId === "string").map((row) => String(row.historyId))
+  return agencyHistoryReport({
+    agencyId: journal.agencyId,
+    verifiedFormal: Array.from(new Set(verified)),
+    unknownCoverage,
+    simulatedFormal: simulated,
+    reopened,
+    preliminary,
+    demonstrations,
+    routineNote: "Routine support and preliminary coordination are not formal escalations and are not added to the verified count.",
+  })
+}
+
 export function recomputeAssessment(root: string, workspaceId: string): { ok: boolean; errors: string[]; assessment: string; concerns: unknown; responsibilities: unknown; operationalAssessment: unknown; closure: unknown; lifecycle: unknown } {
   const empty = { ok: false, errors: [] as string[], assessment: "", concerns: null as unknown, responsibilities: null as unknown, operationalAssessment: null as unknown, closure: null as unknown, lifecycle: null as unknown }
   try {
@@ -884,9 +1120,10 @@ function rejected(workspaceId: string, agencyId: string, fixtureId: string, mode
   }
 }
 
-function runPrepared(journal: Journal, outRoot: string, id: string, runId: string, extraActs: ReplayAct[] = []): RunResult {
+function runPrepared(journal: Journal, outRoot: string, id: string, runId: string, extraActs: ReplayAct[] = [], cutoff = ""): RunResult {
   const snapshot = latestSnapshot(journal)
-  const prepared = engineView(journal, snapshot, extraActs)
+  const prepared = engineView(journal, snapshot, extraActs, cutoff)
+  if (cutoff) prepared.files = filterSnapshotFiles(prepared.files, cutoff)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-workspace-"))
   materialize(dir, prepared.files, prepared.absent)
   return run({ fixtureDir: dir, outRoot, runId, workspaceId: id, agencyId: journal.agencyId })
@@ -1132,7 +1369,7 @@ function parseJournal(raw: string): Journal {
   tripwire(parsed)
   rejectForbidden(parsed)
   if (!isRecord(parsed)) throw new Error("workspace is malformed")
-  if (parsed.schema !== WORKSPACE_SCHEMA_P1 && parsed.schema !== WORKSPACE_SCHEMA_P2 && parsed.schema !== WORKSPACE_SCHEMA && parsed.schema !== WORKSPACE_SCHEMA_P5) throw new Error("workspace schema is invalid")
+  if (parsed.schema !== WORKSPACE_SCHEMA_P1 && parsed.schema !== WORKSPACE_SCHEMA_P2 && parsed.schema !== WORKSPACE_SCHEMA && parsed.schema !== WORKSPACE_SCHEMA_P5 && parsed.schema !== WORKSPACE_SCHEMA_P6) throw new Error("workspace schema is invalid")
   if (parsed.fictional !== true) throw new Error("workspace is not fictional")
   if (parsed.recordClass !== "local_fictional") throw new Error("workspace record class is invalid")
   if (parsed.archive !== false) throw new Error("workspace is not an archive")
@@ -1150,13 +1387,13 @@ function parseJournal(raw: string): Journal {
   const actIds = events.filter((event) => event.kind === "decision_recorded").map((event) => event.actId)
   if (new Set(actIds).size !== actIds.length) throw new Error("duplicate workspace event")
   const requestIds = events.flatMap((event) => {
-    if (event.kind === "decision_recorded" || event.kind === "desk_recorded") return [event.requestId]
+    if (event.kind === "decision_recorded" || event.kind === "desk_recorded" || event.kind === "saved_report") return [event.requestId]
     if (event.kind === "source_snapshot" && event.requestId) return [event.requestId]
     return []
   })
   if (new Set(requestIds).size !== requestIds.length) throw new Error("duplicate workspace event")
   return {
-    schema: parsed.schema === WORKSPACE_SCHEMA_P1 ? WORKSPACE_SCHEMA_P1 : parsed.schema === WORKSPACE_SCHEMA_P2 ? WORKSPACE_SCHEMA_P2 : parsed.schema === WORKSPACE_SCHEMA_P5 ? WORKSPACE_SCHEMA_P5 : WORKSPACE_SCHEMA,
+    schema: parsed.schema === WORKSPACE_SCHEMA_P1 ? WORKSPACE_SCHEMA_P1 : parsed.schema === WORKSPACE_SCHEMA_P2 ? WORKSPACE_SCHEMA_P2 : parsed.schema === WORKSPACE_SCHEMA_P5 ? WORKSPACE_SCHEMA_P5 : parsed.schema === WORKSPACE_SCHEMA_P6 ? WORKSPACE_SCHEMA_P6 : WORKSPACE_SCHEMA,
     fictional: true,
     recordClass: "local_fictional",
     archive: false,
@@ -1194,6 +1431,7 @@ function parseEvent(value: unknown, expectedSeq: number, seen: string[]): Journa
     return parseDecision(value, expectedSeq)
   }
   if (value.kind === "desk_recorded") return parseDesk(value, expectedSeq)
+  if (value.kind === "saved_report") return parseSaved(value, expectedSeq)
   if (value.kind === "report_snapshot" && value.derived === true && value.authoritative === false && typeof value.runId === "string" && isRecord(value.cutoffs) && isRecord(value.files)) {
     return {
       eventId: value.eventId,
@@ -1300,9 +1538,87 @@ function parseDecision(value: Record<string, unknown>, seq: number): DecisionEve
   return event
 }
 
-function engineView(journal: Journal, snapshot: SnapshotEvent, extraActs: ReplayAct[]): { files: Record<string, unknown>; absent: string[] } {
+function cutoffChoices(snapshot: SnapshotEvent): string[] {
+  const clock = snapshot.files["clock.json"]
+  if (!isRecord(clock)) return []
+  const names = ["initialAssessmentAsOf", "progressReportAsOf", "closureAssessmentAsOf", "finalReportAsOf", "standingAsOf"]
+  return names.filter((name) => typeof clock[name] === "string").map((name) => String(clock[name]))
+}
+
+function savedReportSummaries(journal: Journal): SavedReportSummary[] {
+  return journal.events.filter((event): event is SavedReportEvent => event.kind === "saved_report").map((event) => ({
+    reportId: event.reportId,
+    reportType: event.reportType,
+    cutoff: event.cutoff,
+    sourceRevision: event.sourceRevision,
+    generatedAt: event.generatedAt,
+    status: event.status,
+  }))
+}
+
+function filterSnapshotFiles(files: Record<string, unknown>, cutoff: string): Record<string, unknown> {
+  const copy = JSON.parse(JSON.stringify(files)) as Record<string, unknown>
+  const limit = Date.parse(cutoff)
+  const keep = (row: unknown) => {
+    if (!isRecord(row) || typeof row.evidenceAvailableAt !== "string") return true
+    return Date.parse(row.evidenceAvailableAt) <= limit
+  }
+  const lists: Array<[string, string]> = [
+    ["status.json", "updates"],
+    ["tags.json", "tags"],
+    ["history.json", "records"],
+    ["cases.json", "cases"],
+    ["jira.json", "issues"],
+    ["duplicates.json", "relationships"],
+    ["contributions.json", "contributions"],
+  ]
+  for (const pair of lists) {
+    const record = copy[pair[0]]
+    const rows = isRecord(record) ? record[pair[1]] : undefined
+    if (isRecord(record) && Array.isArray(rows)) record[pair[1]] = rows.filter(keep)
+  }
+  const conversation = copy["conversation.json"]
+  if (isRecord(conversation) && Array.isArray(conversation.messages)) conversation.messages = conversation.messages.filter(keep)
+  return copy
+}
+
+function parseSaved(value: Record<string, unknown>, seq: number): SavedReportEvent {
+  const keys = ["eventId", "seq", "kind", "reportId", "requestId", "reportType", "workspaceId", "sourceRevision", "cutoff", "generatedAt", "policyVersion", "proposerId", "proposerVersion", "snapshotId", "content", "status", "derived"]
+  for (const key of Object.keys(value)) {
+    if (keys.indexOf(key) === -1) throw new Error("workspace event is invalid")
+  }
+  if (value.derived !== true) throw new Error("workspace event is invalid")
+  if (value.status !== "draft" && value.status !== "simulated") throw new Error("workspace event is invalid")
+  if (typeof value.reportId !== "string" || !/^rpt-[0-9]{4}$/.test(value.reportId)) throw new Error("workspace event is invalid")
+  if (typeof value.reportType !== "string" || REPORT_TYPES.indexOf(value.reportType) === -1) throw new Error("workspace event is invalid")
+  if (typeof value.requestId !== "string" || !REQUEST_PATTERN.test(value.requestId)) throw new Error("workspace event is invalid")
+  if (typeof value.workspaceId !== "string" || typeof value.sourceRevision !== "string" || typeof value.cutoff !== "string" || typeof value.generatedAt !== "string") throw new Error("workspace event is invalid")
+  if (typeof value.policyVersion !== "string" || typeof value.proposerId !== "string" || typeof value.proposerVersion !== "string" || typeof value.snapshotId !== "string" || typeof value.content !== "string") throw new Error("workspace event is invalid")
+  return {
+    eventId: String(value.eventId),
+    seq,
+    kind: "saved_report",
+    reportId: value.reportId,
+    requestId: value.requestId,
+    reportType: value.reportType,
+    workspaceId: value.workspaceId,
+    sourceRevision: value.sourceRevision,
+    cutoff: value.cutoff,
+    generatedAt: value.generatedAt,
+    policyVersion: value.policyVersion,
+    proposerId: value.proposerId,
+    proposerVersion: value.proposerVersion,
+    snapshotId: value.snapshotId,
+    content: value.content,
+    status: value.status,
+    derived: true,
+  }
+}
+
+function engineView(journal: Journal, snapshot: SnapshotEvent, extraActs: ReplayAct[], cutoff = ""): { files: Record<string, unknown>; absent: string[] } {
   if (journal.mode !== "coordination") return { files: snapshot.files, absent: snapshot.absent }
-  const acts = replayActs(journal).concat(extraActs)
+  const limit = cutoff ? Date.parse(cutoff) : Number.POSITIVE_INFINITY
+  const acts = replayActs(journal).concat(extraActs).filter((act) => Date.parse(act.at) <= limit)
   const includeGated = acts.some((act) => act.action === "identity_confirmation")
   const files: Record<string, unknown> = {}
   const absent = snapshot.absent.slice()
@@ -1828,6 +2144,51 @@ export function rollbackToP3(root: string, workspaceId: string): { ok: boolean; 
   }
 }
 
+export function rollbackToP5(root: string, workspaceId: string): { ok: boolean; errors: string[]; revision: string; preserved: string } {
+  const empty = { ok: false, errors: [] as string[], revision: "", preserved: "" }
+  try {
+    const id = assertId(workspaceId)
+    const file = workspaceFile(root, id)
+    return withLock(file, () => {
+      if (!fs.existsSync(file)) throw new Error("workspace is missing")
+      const currentBytes = fs.readFileSync(file, "utf8")
+      const current = JSON.parse(currentBytes) as { schema?: string }
+      if (current.schema !== WORKSPACE_SCHEMA_P6) throw new Error("current journal is not the P6 workspace")
+      const folder = path.dirname(file)
+      const earlierFile = path.join(folder, "workspace.before-p6.json")
+      if (!fs.existsSync(earlierFile)) throw new Error("earlier snapshot is not available")
+      const earlierBytes = fs.readFileSync(earlierFile, "utf8")
+      const earlier = JSON.parse(earlierBytes) as { schema?: string; revision?: string }
+      if (earlier.schema !== WORKSPACE_SCHEMA && earlier.schema !== WORKSPACE_SCHEMA_P5) throw new Error("earlier snapshot is not a previous journal")
+      const preserved = path.join(folder, "workspace.p6.json")
+      durableWrite(preserved, currentBytes)
+      durableWrite(file, earlierBytes)
+      return { ok: true, errors: [], revision: typeof earlier.revision === "string" ? earlier.revision : "", preserved: "workspace.p6.json" }
+    })
+  } catch (error) {
+    return { ...empty, errors: [messageOf(error)] }
+  }
+}
+
+export function recoverPreservedP6(root: string, workspaceId: string): { ok: boolean; errors: string[]; revision: string } {
+  const empty = { ok: false, errors: [] as string[], revision: "" }
+  try {
+    const id = assertId(workspaceId)
+    const file = workspaceFile(root, id)
+    return withLock(file, () => {
+      const preserved = path.join(path.dirname(file), "workspace.p6.json")
+      if (!fs.existsSync(preserved)) throw new Error("preserved P6 journal is not available")
+      const bytes = fs.readFileSync(preserved, "utf8")
+      const parsed = JSON.parse(bytes) as { schema?: string; revision?: string }
+      if (parsed.schema !== WORKSPACE_SCHEMA_P6) throw new Error("preserved journal is not a P6 workspace")
+      durableWrite(file, bytes)
+      return { ok: true, errors: [], revision: typeof parsed.revision === "string" ? parsed.revision : "" }
+    })
+  } catch (error) {
+    return { ...empty, errors: [messageOf(error)] }
+  }
+}
+
 export function recoverPreservedP5(root: string, workspaceId: string): { ok: boolean; errors: string[]; revision: string } {
   const empty = { ok: false, errors: [] as string[], revision: "" }
   try {
@@ -1945,7 +2306,7 @@ function blank(workspaceId: string): Journal {
   }
 }
 
-function pushEvent(journal: Journal, event: Omit<SnapshotEvent, "eventId" | "seq"> | Omit<ReportEvent, "eventId" | "seq"> | Omit<ResumeEvent, "eventId" | "seq"> | Omit<DecisionEvent, "eventId" | "seq"> | Omit<DeskEvent, "eventId" | "seq">): void {
+function pushEvent(journal: Journal, event: Omit<SnapshotEvent, "eventId" | "seq"> | Omit<ReportEvent, "eventId" | "seq"> | Omit<ResumeEvent, "eventId" | "seq"> | Omit<DecisionEvent, "eventId" | "seq"> | Omit<DeskEvent, "eventId" | "seq"> | Omit<SavedReportEvent, "eventId" | "seq">): void {
   const eventId = freshEventId(journal)
   const seq = journal.events.length + 1
   journal.events.push({ ...event, eventId, seq } as JournalEvent)
@@ -1970,10 +2331,15 @@ function commit(file: string, journal: Journal): Journal {
   const keptP1 = path.join(folder, "workspace.p1.json")
   const keptP2 = path.join(folder, "workspace.p2.json")
   const keptP3 = path.join(folder, "workspace.p3.json")
-  const next = journal.events.some((event) => event.kind === "desk_recorded") ? WORKSPACE_SCHEMA_P5 : WORKSPACE_SCHEMA
+  const keptP5 = path.join(folder, "workspace.p5.json")
+  const keptBefore = path.join(folder, "workspace.before-p6.json")
+  const next = journal.events.some((event) => event.kind === "saved_report") ? WORKSPACE_SCHEMA_P6 : journal.events.some((event) => event.kind === "desk_recorded") ? WORKSPACE_SCHEMA_P5 : WORKSPACE_SCHEMA
   if (journal.schema === WORKSPACE_SCHEMA_P1 && fs.existsSync(file) && !fs.existsSync(keptP1)) durableWrite(keptP1, fs.readFileSync(file, "utf8"))
   if (journal.schema === WORKSPACE_SCHEMA_P2 && fs.existsSync(file) && !fs.existsSync(keptP2)) durableWrite(keptP2, fs.readFileSync(file, "utf8"))
   if (next === WORKSPACE_SCHEMA_P5 && journal.schema !== WORKSPACE_SCHEMA_P5 && fs.existsSync(file) && !fs.existsSync(keptP3)) durableWrite(keptP3, fs.readFileSync(file, "utf8"))
+  if (next === WORKSPACE_SCHEMA_P6 && journal.schema === WORKSPACE_SCHEMA && fs.existsSync(file) && !fs.existsSync(keptP3)) durableWrite(keptP3, fs.readFileSync(file, "utf8"))
+  if (next === WORKSPACE_SCHEMA_P6 && journal.schema === WORKSPACE_SCHEMA_P5 && fs.existsSync(file) && !fs.existsSync(keptP5)) durableWrite(keptP5, fs.readFileSync(file, "utf8"))
+  if (next === WORKSPACE_SCHEMA_P6 && journal.schema !== WORKSPACE_SCHEMA_P6 && fs.existsSync(file) && !fs.existsSync(keptBefore)) durableWrite(keptBefore, fs.readFileSync(file, "utf8"))
   journal.schema = next
   journal.revision = bump(journal.revision)
   const dir = path.dirname(file)

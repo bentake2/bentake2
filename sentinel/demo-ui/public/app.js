@@ -18,6 +18,7 @@
   const sources = document.querySelector("#sources")
   const intelligence = document.querySelector("#intelligence")
   const desk = document.querySelector("#desk")
+  const reports = document.querySelector("#reports")
   let deskCategory = "all"
   let deskStatus = "all"
   const handoffNote = document.querySelector("#handoff-note")
@@ -253,6 +254,7 @@
   function showDirectory() {
     directory.hidden = false
     main.hidden = true
+    lifecycle.hidden = true
     directoryBack.hidden = true
     runMeta.textContent = "Workspace directory"
   }
@@ -371,6 +373,7 @@
     renderSources(body.sources)
     renderIntelligence(body.state && body.state.intelligence)
     renderDesk(body)
+    renderReports(body)
     handoffNote.replaceChildren()
     if (payload && payload.files && payload.files["urgent-handoff.md"]) {
       const accepted = (body.decisions || []).some(function (item) {
@@ -679,6 +682,107 @@
       else showBanner("Later fictional evidence was appended. The earlier assessment snapshot was kept.")
       if (result.ok && result.files) applyWorkspace(result, true)
       return loadLifecycle(payload.workspaceId)
+    })
+  }
+
+  function renderReports(body) {
+    reports.replaceChildren()
+    if (!body || !body.profileReady) return
+    const identified = (body.decisions || []).some(function (item) { return item.action === "identity_confirmation" && item.outcome === "applied" })
+    const panel = el("section", "panel")
+    panel.appendChild(el("h2", "", "Reporting center"))
+    panel.appendChild(el("p", "muted", "A saved report is a fictional local snapshot. Generating one does not advance the lifecycle, send the file, or archive it."))
+    if (!identified) {
+      panel.appendChild(el("p", "", "Reports wait for identity confirmation."))
+      reports.appendChild(panel)
+      return
+    }
+    const type = el("select")
+    ;[
+      ["executive", "Executive escalation summary"],
+      ["progress", "Progress report"],
+      ["responsibility", "Stakeholder responsibility report"],
+      ["concerns", "Operational concerns and engineering dependencies"],
+      ["closure_readiness", "Closure readiness report"],
+      ["final", "Final escalation report"],
+      ["historical", "Historical escalation report"],
+      ["agency_history", "Agency escalation history"],
+    ].forEach(function (pair) {
+      const option = el("option", "", pair[1])
+      option.value = pair[0]
+      type.appendChild(option)
+    })
+    const cutoff = el("select")
+    ;(body.cutoffs || []).forEach(function (stamp) {
+      const option = el("option", "", stamp)
+      option.value = stamp
+      cutoff.appendChild(option)
+    })
+    const button = el("button", "", "Generate report")
+    button.type = "button"
+    button.disabled = cutoff.options.length === 0
+    button.addEventListener("click", function () {
+      if (!cutoff.value) {
+        showBanner("Choose a fictional cutoff before generating a report.")
+        return
+      }
+      generateSaved(body, type.value, cutoff.value)
+    })
+    const preview = el("div", "stack")
+    const history = el("div", "stack")
+    ;(body.savedReports || []).forEach(function (item) {
+      const row = el("p", "", item.reportId + " " + item.reportType + " cutoff " + item.cutoff + " status " + item.status)
+      const open = el("button", "", "Reopen")
+      open.type = "button"
+      open.addEventListener("click", function () { reopenReport(item.reportId, preview) })
+      const link = el("a", "", "Download fictional Markdown")
+      link.href = "/api/report/export?workspaceId=" + encodeURIComponent(payload.workspaceId) + "&reportId=" + encodeURIComponent(item.reportId)
+      row.appendChild(document.createTextNode(" "))
+      row.appendChild(open)
+      row.appendChild(document.createTextNode(" "))
+      row.appendChild(link)
+      history.appendChild(row)
+    })
+    panel.appendChild(labeled("Report type", type))
+    panel.appendChild(labeled("Fictional cutoff", cutoff))
+    panel.appendChild(button)
+    panel.appendChild(el("h3", "", "Saved reports"))
+    if ((body.savedReports || []).length === 0) history.appendChild(el("p", "empty", "No saved report yet."))
+    panel.appendChild(history)
+    panel.appendChild(el("h3", "", "Preview"))
+    panel.appendChild(preview)
+    reports.appendChild(panel)
+  }
+
+  function generateSaved(body, reportType, cutoff) {
+    showBanner("Generating a fictional report. This does not change the lifecycle.")
+    return fetch("/api/report", {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({
+        workspaceId: payload.workspaceId,
+        expectedRevision: body.revision,
+        requestId: requestId(),
+        reportType: reportType,
+        cutoff: cutoff,
+      }),
+    }).then(function (response) { return response.json() }).then(function (result) {
+      if (!result.ok) showBanner("The report was not saved. " + (result.errors || []).join(" "))
+      else showBanner("Saved " + result.reportId + " as " + result.status + ". The lifecycle was not advanced.")
+      return loadLifecycle(payload.workspaceId)
+    })
+  }
+
+  function reopenReport(reportId, preview) {
+    const target = "/api/report?workspaceId=" + encodeURIComponent(payload.workspaceId) + "&reportId=" + encodeURIComponent(reportId)
+    return fetch(target).then(function (response) { return response.json() }).then(function (result) {
+      preview.replaceChildren()
+      if (!result.ok) {
+        preview.appendChild(el("p", "", (result.errors || ["report was not found"]).join(" ")))
+        return
+      }
+      preview.appendChild(el("p", "muted", result.reportId + " " + result.status + " cutoff " + result.cutoff))
+      view.paintReport(preview, result.content, document)
     })
   }
 
