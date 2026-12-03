@@ -1301,6 +1301,7 @@
     const article = el("article", "card")
     article.appendChild(el("h2", "", card.label))
     article.appendChild(el("p", "", "Mode: " + card.mode + ". Method: " + card.method + ". Runtime: standalone."))
+    article.appendChild(el("p", "", "MCP client: " + (card.mcpClient || "not registered").replaceAll("_", " ") + ". Live reads stay disabled."))
     article.appendChild(el("p", "", "Status: " + card.connectionState.replaceAll("_", " ") + ". Authorization: " + card.authorizationStatus.replaceAll("_", " ") + "."))
     article.appendChild(el("p", "", "Last attempt: " + (card.lastAttemptAt || "none") + ". Last success: " + (card.lastSuccessAt || "none") + ". Freshness: " + card.freshness + "."))
     if (card.blocker) article.appendChild(el("p", "callout caution", card.blocker))

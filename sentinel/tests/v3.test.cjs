@@ -15,8 +15,11 @@ const {
   governanceFromEvidence,
   integrationView,
   proposeFromEvidence,
+  recordMcpEvidence,
   runDueJobs,
 } = require("../dist/integration.js")
+const { MCP_ENDPOINTS, mcpEndpointAllowed } = require("../dist/mcp-client.js")
+const { callLoopback, verifyLoopback } = require("../mcp/transport.cjs")
 
 const root = path.resolve(__dirname, "..")
 const asOf = "2026-12-03T15:00:00.000Z"
@@ -405,4 +408,71 @@ test("V3 the synthetic demonstration keeps retrieval beside the existing lifecyc
   const parts = reader.stdout.split(" ")
   assert.equal(Number(parts[0]) > 0, true)
   assert.equal(Number(parts[1]) > 0, true)
+})
+
+test("V3 an independent MCP client stays on loopback until a client is registered", async () => {
+  assert.equal(MCP_ENDPOINTS.every((item) => item.independentClient === "not_registered" && item.liveReads === "disabled"), true)
+  assert.equal(mcpEndpointAllowed("https://mcp.slack.com/mcp"), false)
+  assert.equal(mcpEndpointAllowed("https://mcp.atlassian.com/v2/mcp"), false)
+  const refused = await callLoopback("https://mcp.slack.com/mcp", "slack_read_allowlisted_channel", {})
+  assert.equal(refused.ok, false)
+  const write = await callLoopback("http://127.0.0.1:9/mcp", "jira_transition", {})
+  assert.match(write.errors.join(" "), /not read-only/)
+  const server = http.createServer((request, response) => {
+    const chunks = []
+    request.on("data", (chunk) => chunks.push(chunk))
+    request.on("end", () => {
+      const message = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+      let result = { tools: [] }
+      if (message.method === "initialize") result = { protocolVersion: "2025-06-18", capabilities: {}, serverInfo: { name: "synthetic", version: "0" } }
+      if (message.method === "tools/list") result = { tools: [{ name: "slack_read_allowlisted_channel" }, { name: "salesforce_read_case" }, { name: "jira_transition" }] }
+      if (message.method === "tools/call") {
+        result = { content: [{ type: "text", text: JSON.stringify({ records: [
+          { sourceId: "msg-mcp-0001", agencyId: "ecpd", text: "Synthetic MCP channel note.", sourceAt: "2026-11-02T09:40:00-05:00" },
+          { sourceId: "msg-mcp-0002", agencyId: "npfa", text: "Other agency note.", sourceAt: "2026-11-02T09:41:00-05:00" },
+        ] }) }] }
+      }
+      response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "synthetic-session" })
+      response.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }))
+    })
+  })
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
+  try {
+    const address = server.address()
+    const url = "http://127.0.0.1:" + address.port + "/mcp"
+    const verified = await verifyLoopback(url)
+    assert.equal(verified.ok, true, (verified.errors || []).join(";"))
+    assert.deepEqual(verified.readTools, ["slack_read_allowlisted_channel", "salesforce_read_case"])
+    const called = await callLoopback(url, "slack_read_allowlisted_channel", {})
+    assert.equal(called.ok, true, (called.errors || []).join(";"))
+    const session = workspace()
+    const saved = recordMcpEvidence(session.dir, {
+      providerId: "slack",
+      workspaceId: session.id,
+      agencyId: "ecpd",
+      identityConfirmed: false,
+      requestId: req(),
+      asOf,
+      rows: called.records,
+    })
+    assert.equal(saved.ok, true, saved.errors.join(";"))
+    assert.equal(saved.stored, 1)
+    const blocked = recordMcpEvidence(session.dir, {
+      providerId: "salesforce",
+      workspaceId: session.id,
+      agencyId: "ecpd",
+      identityConfirmed: false,
+      requestId: req(),
+      asOf,
+      rows: called.records,
+    })
+    assert.equal(blocked.ok, false)
+    const stored = JSON.parse(fs.readFileSync(path.join(session.dir, "_sentinel", "integration.json"), "utf8"))
+    assert.equal(stored.evidence.length, 1)
+    assert.equal(stored.evidence[0].untrusted, true)
+    assert.match(stored.evidence[0].reference, /^mcp:slack:/)
+    assert.equal(stored.providers.every((item) => item.mcpClient === "not_registered"), true)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
 })

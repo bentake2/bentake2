@@ -45,6 +45,7 @@ export interface ProviderCard {
   interventionRequired: boolean
   runtime: "standalone"
   cursorBound: false
+  mcpClient: "not_registered"
 }
 
 export interface NormalizedEvidence {
@@ -193,6 +194,7 @@ function card(providerId: ProviderId, label: string): ProviderCard {
     interventionRequired: false,
     runtime: "standalone",
     cursorBound: false,
+    mcpClient: "not_registered",
   }
 }
 
@@ -531,6 +533,57 @@ export function enqueueSync(root: string, request: SyncRequest): { ok: boolean; 
   store.jobs.push(job)
   save(root, store)
   return { ok: true, errors: [], job }
+}
+
+export function recordMcpEvidence(root: string, input: {
+  providerId: ProviderId
+  workspaceId: string
+  agencyId: string
+  identityConfirmed: boolean
+  requestId: string
+  asOf: string
+  rows: { sourceId: string; agencyId: string; text: string; sourceAt: string }[]
+}): { ok: boolean; errors: string[]; stored: number } {
+  if (PROVIDERS.indexOf(input.providerId) === -1) return { ok: false, errors: ["provider is not available"], stored: 0 }
+  if (!WORKSPACE_PATTERN.test(input.workspaceId)) return { ok: false, errors: ["workspace id is invalid"], stored: 0 }
+  if (!AGENCY_PATTERN.test(input.agencyId)) return { ok: false, errors: ["agency id is invalid"], stored: 0 }
+  if (!REQUEST_PATTERN.test(input.requestId)) return { ok: false, errors: ["request id is invalid"], stored: 0 }
+  if ((input.providerId === "salesforce" || input.providerId === "jira") && input.identityConfirmed !== true) {
+    return { ok: false, errors: ["agency identity is unconfirmed"], stored: 0 }
+  }
+  const store = load(root)
+  const seen = new Set(store.evidence.filter((item) => item.providerId === input.providerId && item.workspaceId === input.workspaceId).map((item) => item.sourceId))
+  let stored = 0
+  for (const row of input.rows) {
+    if (row.agencyId !== input.agencyId) continue
+    if (!/^[A-Za-z0-9._:-]{1,80}$/.test(row.sourceId)) continue
+    if (typeof row.text !== "string" || row.text.length === 0 || row.text.length > 2000) continue
+    const duplicate = seen.has(row.sourceId)
+    seen.add(row.sourceId)
+    const evidence: NormalizedEvidence = {
+      evidenceId: id("ev-"),
+      providerId: input.providerId,
+      sourceId: row.sourceId,
+      workspaceId: input.workspaceId,
+      agencyId: input.agencyId,
+      accountId: catalog().accounts[input.agencyId] || "",
+      reference: "mcp:" + input.providerId + ":" + row.sourceId,
+      text: row.text,
+      sourceAt: row.sourceAt,
+      retrievedAt: input.asOf,
+      availableAt: row.sourceAt,
+      snapshotId: "mcp-loopback-" + input.requestId,
+      scope: input.agencyId,
+      coverage: "complete",
+      validation: "source",
+      duplicate,
+      untrusted: true,
+    }
+    store.evidence.push(evidence)
+    if (!duplicate) stored += 1
+  }
+  save(root, store)
+  return { ok: true, errors: [], stored }
 }
 
 export function runDueJobs(root: string, asOf: string): IntegrationJob[] {
