@@ -10,7 +10,7 @@
     "build": "tsc",
     "start": "node dist/cli.js",
     "demo": "node demo-ui/server.cjs",
-    "test": "node --test tests/prototype.test.cjs tests/interface.test.cjs tests/refinement.test.cjs tests/persistence.test.cjs tests/remediation.test.cjs tests/lifecycle.test.cjs tests/adapters.test.cjs tests/proposer.test.cjs tests/desk.test.cjs tests/p5-remediation.test.cjs tests/report.test.cjs tests/shell.test.cjs tests/p8.test.cjs"
+    "test": "node --test tests/prototype.test.cjs tests/interface.test.cjs tests/refinement.test.cjs tests/persistence.test.cjs tests/remediation.test.cjs tests/lifecycle.test.cjs tests/adapters.test.cjs tests/proposer.test.cjs tests/desk.test.cjs tests/p5-remediation.test.cjs tests/report.test.cjs tests/shell.test.cjs tests/p8.test.cjs tests/p8-remediation.test.cjs"
   },
   "devDependencies": {
     "typescript": "5.6.3"

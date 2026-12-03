@@ -8,6 +8,8 @@ const { test, before, after } = require("node:test")
 const view = require("../demo-ui/public/view.js")
 
 const root = path.join(__dirname, "..")
+const operationalWorkspaces = path.join(root, "workspaces")
+const workspaceRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-ui-http-"))
 let child = null
 let port = 0
 
@@ -57,7 +59,7 @@ async function runScenario(id) {
 before(async () => {
   child = spawn(process.execPath, ["demo-ui/server.cjs"], {
     cwd: root,
-    env: { ...process.env, SENTINEL_PORT: "0" },
+    env: { ...process.env, SENTINEL_PORT: "0", SENTINEL_WORKSPACES: workspaceRoot },
     stdio: ["ignore", "pipe", "pipe"],
   })
   port = await new Promise((resolve, reject) => {
@@ -174,6 +176,9 @@ test("UI restored and unrestored runs match the CLI and differ", async () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-ui-cli-"))
   execFileSync(process.execPath, ["dist/cli.js", "--fixture", "fixtures/ecpd-restored", "--out", out, "--run-id", "cli-restored"], { cwd: root })
   execFileSync(process.execPath, ["dist/cli.js", "--fixture", "fixtures/ecpd", "--out", out, "--run-id", "cli-ecpd"], { cwd: root })
+  assert.match(restored.workspaceId, /^ws-/)
+  assert.equal(fs.existsSync(path.join(workspaceRoot, restored.workspaceId, "workspace.json")), true)
+  assert.equal(fs.existsSync(path.join(operationalWorkspaces, restored.workspaceId, "workspace.json")), false)
   assert.equal(restored.files["standing.md"], fs.readFileSync(path.join(out, "cli-restored", "standing.md"), "utf8"))
   assert.equal(unrestored.files["closure-report.md"], fs.readFileSync(path.join(out, "cli-ecpd", "closure-report.md"), "utf8"))
   assert.equal(restored.outDir, undefined)
