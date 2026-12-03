@@ -146,7 +146,9 @@ export function retrieveLaterStatus(datasetId: string, context: AdapterContext):
   const root = path.resolve(__dirname, "..", "supplements")
   return readPrimary(root, context, "salesforce", "later_status", datasetId + ".json", (value) => {
     if (!isRecord(value) || value.fictional !== true || !Array.isArray(value.updates)) return null
-    return { records: { "later-status.json": value }, recordIds: value.updates.filter((item) => isRecord(item) && typeof item.updateId === "string").map((item) => (item as { updateId: string }).updateId), evidenceAvailableAt: stamps(value.updates), coverage: value.updates.length === 0 ? "empty" : "complete" }
+    const records: Record<string, unknown> = { "later-status.json": value }
+    if (Array.isArray(value.tags)) records["later-tags.json"] = { tags: value.tags }
+    return { records, recordIds: value.updates.filter((item) => isRecord(item) && typeof item.updateId === "string").map((item) => (item as { updateId: string }).updateId), evidenceAvailableAt: stamps(value.updates), coverage: value.updates.length === 0 ? "empty" : "complete" }
   })
 }
 

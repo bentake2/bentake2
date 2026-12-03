@@ -400,7 +400,7 @@
     const card = el("article", "activity" + (activity.available ? "" : " blocked"))
     card.appendChild(el("h3", "", activity.action))
     card.appendChild(el("p", "", activity.reason))
-    card.appendChild(el("p", "muted", activity.available ? "Available." : "Blocked until the engine prerequisites are met."))
+    card.appendChild(el("p", "muted", activity.available ? "Available." : "Not available for submission. A direct request is still checked by the server."))
     const role = el("select")
     activity.roles.forEach(function (item) {
       const option = el("option", "", item)
@@ -428,7 +428,7 @@
     })
     const button = el("button", "", "Submit to engine")
     button.type = "button"
-    button.disabled = targets.length === 0
+    button.disabled = !activity.available || targets.length === 0
     button.addEventListener("click", function () {
       const chosen = targets[Number(target.value)] || { targetType: activity.targetType, evidenceIds: [] }
       submitActivity(body.revision, {

@@ -1,6 +1,6 @@
 import { assertNodeVersion, installOfflineGuard } from "./guard"
 import { run } from "./engine"
-import { appendLaterEvidence, attachProfile, configureSources, defaultWorkspaceRoot, previewActivities, resumeWorkspace, saveSnapshot, submitAct, submitDesk } from "./workspace"
+import { appendLaterEvidence, attachProfile, configureSources, defaultWorkspaceRoot, previewActivities, recoverPreservedP5, resumeWorkspace, rollbackToP3, saveSnapshot, submitAct, submitDesk } from "./workspace"
 
 function arg(name: string): string {
   const index = process.argv.indexOf(name)
@@ -48,6 +48,14 @@ function main(): void {
   if (present("--dataset")) {
     const configured = configureSources(root, workspace, arg("--dataset"), arg("--dataset-revision"), arg("--dataset-request"))
     writeResult(configured)
+    return
+  }
+  if (present("--rollback-p3")) {
+    writeResult(rollbackToP3(root, workspace))
+    return
+  }
+  if (present("--recover-p5")) {
+    writeResult(recoverPreservedP5(root, workspace))
     return
   }
   if (present("--later-evidence")) {

@@ -635,9 +635,17 @@ export function appendLaterEvidence(root: string, workspaceId: string, expectedR
       const incoming = later.records["later-status.json"]
       const added = inScopeUpdates(snapshot, isRecord(incoming) && Array.isArray(incoming.updates) ? incoming.updates : [])
       if (isRecord(incoming) && Array.isArray(incoming.updates) && incoming.updates.length > 0 && added.length === 0) throw new Error("later evidence is outside the confirmed agency")
+      const tagRecord = later.records["later-tags.json"]
+      const addedTags = acceptedLaterTags(snapshot, isRecord(tagRecord) && Array.isArray(tagRecord.tags) ? tagRecord.tags : [])
       const current = snapshot.files["status.json"]
       const updates = isRecord(current) && Array.isArray(current.updates) ? current.updates.slice() : []
-      const files: Record<string, unknown> = { ...snapshot.files, "status.json": { ...(isRecord(current) ? current : { updates: [] }), updates: updates.concat(added) } }
+      const currentTags = snapshot.files["tags.json"]
+      const tags = isRecord(currentTags) && Array.isArray(currentTags.tags) ? currentTags.tags.slice() : []
+      const files: Record<string, unknown> = {
+        ...snapshot.files,
+        "status.json": { ...(isRecord(current) ? current : { updates: [] }), updates: updates.concat(added) },
+        "tags.json": { ...(isRecord(currentTags) ? currentTags : { tags: [] }), tags: tags.concat(addedTags) },
+      }
       pushEvent(journal, {
         kind: "source_snapshot",
         fixtureId: snapshot.fixtureId,
@@ -1545,7 +1553,7 @@ function activityView(journal: Journal, snapshot: SnapshotEvent, reports: Record
   const supportId = ownerProposal("technical_support")
   return {
     handoffGenerated: handoffText.indexOf("uses only conversation") !== -1,
-    activities: describeActivities({
+    activities: applyClockCapacity(journal, snapshot, describeActivities({
       profileReady: snapshot.fixtureId !== "preliminary",
       activated: lifecycle.activation === "completed" || applied("manual_activation"),
       identified,
@@ -1564,7 +1572,40 @@ function activityView(journal: Journal, snapshot: SnapshotEvent, reports: Record
       actionTargets,
       leadTarget: identified && !applied("lead_acceptance") ? { id: leadId, targetType: "owner", evidenceIds: [leadId] } : null,
       supportTarget: identified && !applied("support_acceptance") ? { id: supportId, targetType: "owner", evidenceIds: [supportId] } : null,
-    }),
+    })),
+  }
+}
+
+function applyClockCapacity(journal: Journal, snapshot: SnapshotEvent, activities: Activity[]): Activity[] {
+  const clock = clockFace(snapshot)
+  const decisions = storedDecisions(journal)
+  const identified = identityApplied(journal)
+  return activities.map((activity) => {
+    if (!activity.available) return activity
+    const identifiedForEvidence = identified && activity.action !== "identity_confirmation"
+    if (activity.targets.length === 0) {
+      return clockAccepts(activity.action, clock, decisions, evidenceReady(snapshot, [], identifiedForEvidence)) ? activity : exhaustedActivity(activity)
+    }
+    const fitting = activity.targets.filter((target) => clockAccepts(activity.action, clock, decisions, evidenceReady(snapshot, target.evidenceIds, identifiedForEvidence)))
+    if (fitting.length === activity.targets.length) return activity
+    if (fitting.length > 0) return { ...activity, targets: fitting }
+    return exhaustedActivity(activity)
+  })
+}
+
+function exhaustedActivity(activity: Activity): Activity {
+  const reason = activity.action === "urgent_handoff_acceptance"
+    ? "Urgent handoff generation is unchanged. Acceptance cannot be submitted because the fictional reporting window is full. A direct request is still refused by the server. Historical timestamps and reporting cutoffs are unchanged."
+    : "This activity cannot be submitted because the fictional reporting window is full. A direct request is still refused by the server. Historical timestamps and reporting cutoffs are unchanged."
+  return { ...activity, available: false, reason }
+}
+
+function clockAccepts(action: string, clock: ClockFace, decisions: StoredDecision[], evidenceAt: string): boolean {
+  try {
+    allocateFictionalTime(action, clock, decisions, evidenceAt)
+    return true
+  } catch (error) {
+    return messageOf(error) !== "fictional clock has no room in this reporting window"
   }
 }
 
@@ -1740,6 +1781,70 @@ function appliedIdentityTarget(journal: Journal): string {
 function inScopeUpdates(snapshot: SnapshotEvent, updates: unknown[]): unknown[] {
   const kept = new Set(messageIds(snapshot).concat(rowIds(snapshot.files["cases.json"], "cases", "caseId"), rowIds(snapshot.files["jira.json"], "issues", "issueId")))
   return updates.filter((row) => isRecord(row) && typeof row.targetId === "string" && kept.has(row.targetId))
+}
+
+const LATER_TAGS = ["workaround_validated"]
+
+function acceptedLaterTags(snapshot: SnapshotEvent, tags: unknown[]): unknown[] {
+  const kept = new Set(messageIds(snapshot).concat(rowIds(snapshot.files["cases.json"], "cases", "caseId"), rowIds(snapshot.files["jira.json"], "issues", "issueId")))
+  const current = snapshot.files["tags.json"]
+  const existing = new Set(isRecord(current) && Array.isArray(current.tags) ? current.tags.filter((row) => isRecord(row) && typeof row.tagId === "string").map((row) => (row as { tagId: string }).tagId) : [])
+  const accepted = []
+  for (const row of tags) {
+    if (!isRecord(row) || typeof row.tagId !== "string" || typeof row.targetId !== "string" || typeof row.tag !== "string") throw new Error("later evidence is invalid")
+    if (LATER_TAGS.indexOf(row.tag) === -1) throw new Error("later evidence tag is not supported by the current rules")
+    if (existing.has(row.tagId)) throw new Error("later evidence repeats a record")
+    if (!kept.has(row.targetId)) continue
+    accepted.push(row)
+    existing.add(row.tagId)
+  }
+  if (tags.length > 0 && accepted.length === 0) throw new Error("later evidence is outside the confirmed agency")
+  return accepted
+}
+
+export function rollbackToP3(root: string, workspaceId: string): { ok: boolean; errors: string[]; revision: string; preserved: string } {
+  const empty = { ok: false, errors: [] as string[], revision: "", preserved: "" }
+  try {
+    const id = assertId(workspaceId)
+    const file = workspaceFile(root, id)
+    return withLock(file, () => {
+      if (!fs.existsSync(file)) throw new Error("workspace is missing")
+      const currentBytes = fs.readFileSync(file, "utf8")
+      const current = JSON.parse(currentBytes) as { schema?: string }
+      if (current.schema !== WORKSPACE_SCHEMA_P5) throw new Error("current journal is not the P5 workspace")
+      const folder = path.dirname(file)
+      const earlierFile = path.join(folder, "workspace.p3.json")
+      if (!fs.existsSync(earlierFile)) throw new Error("earlier snapshot is not available")
+      const earlierBytes = fs.readFileSync(earlierFile, "utf8")
+      const earlier = JSON.parse(earlierBytes) as { schema?: string; revision?: string }
+      if (earlier.schema !== WORKSPACE_SCHEMA) throw new Error("earlier snapshot is not a P3 journal")
+      const preserved = path.join(folder, "workspace.p5.json")
+      durableWrite(preserved, currentBytes)
+      durableWrite(file, earlierBytes)
+      return { ok: true, errors: [], revision: typeof earlier.revision === "string" ? earlier.revision : "", preserved: "workspace.p5.json" }
+    })
+  } catch (error) {
+    return { ...empty, errors: [messageOf(error)] }
+  }
+}
+
+export function recoverPreservedP5(root: string, workspaceId: string): { ok: boolean; errors: string[]; revision: string } {
+  const empty = { ok: false, errors: [] as string[], revision: "" }
+  try {
+    const id = assertId(workspaceId)
+    const file = workspaceFile(root, id)
+    return withLock(file, () => {
+      const preserved = path.join(path.dirname(file), "workspace.p5.json")
+      if (!fs.existsSync(preserved)) throw new Error("preserved P5 journal is not available")
+      const bytes = fs.readFileSync(preserved, "utf8")
+      const parsed = JSON.parse(bytes) as { schema?: string; revision?: string }
+      if (parsed.schema !== WORKSPACE_SCHEMA_P5) throw new Error("preserved journal is not a P5 workspace")
+      durableWrite(file, bytes)
+      return { ok: true, errors: [], revision: typeof parsed.revision === "string" ? parsed.revision : "" }
+    })
+  } catch (error) {
+    return { ...empty, errors: [messageOf(error)] }
+  }
 }
 
 function rowIds(file: unknown, key: string, idKey: string): string[] {
