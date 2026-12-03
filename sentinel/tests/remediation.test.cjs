@@ -9,6 +9,8 @@ const { createWorkspace, resumeWorkspace, saveNewSnapshot, saveSnapshot } = requ
 
 const root = path.join(__dirname, "..")
 const fixture = path.join(root, "fixtures", "ecpd")
+const operationalWorkspaces = path.join(root, "workspaces")
+const workspaceRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-p1r-http-"))
 let child = null
 let port = 0
 let csrfToken = ""
@@ -64,7 +66,7 @@ async function post(urlPath, payload, headers) {
 before(async () => {
   child = spawn(process.execPath, ["demo-ui/server.cjs"], {
     cwd: root,
-    env: { ...process.env, SENTINEL_PORT: "0" },
+    env: { ...process.env, SENTINEL_PORT: "0", SENTINEL_WORKSPACES: workspaceRoot },
     stdio: ["ignore", "pipe", "pipe"],
   })
   port = await new Promise((resolve, reject) => {
@@ -273,6 +275,12 @@ test("P1-R05 writes reject a bad host, origin, token, oversized body, and client
   assert.match(supplied.body, /not allowed/)
   const listed = JSON.parse((await request("GET", "/api/workspaces")).body)
   assert.equal(listed.workspaces.filter((item) => item.agencyId === "npfa").length, 0)
+  assert.equal(fs.existsSync(path.join(workspaceRoot, first.workspaceId, "workspace.json")), true)
+  assert.equal(fs.existsSync(path.join(operationalWorkspaces, first.workspaceId, "workspace.json")), false)
+  for (const item of listed.workspaces) {
+    assert.equal(fs.existsSync(path.join(workspaceRoot, item.workspaceId, "workspace.json")), true)
+    assert.equal(fs.existsSync(path.join(operationalWorkspaces, item.workspaceId, "workspace.json")), false)
+  }
   const reopened = await post("/api/resume", { workspaceId: first.workspaceId })
   assert.equal(reopened.status, 200, reopened.body)
   assert.equal(JSON.parse(reopened.body).state.lifecycle.activation, "pending")

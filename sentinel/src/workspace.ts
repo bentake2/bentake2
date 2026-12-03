@@ -828,9 +828,9 @@ export function generateReport(root: string, workspaceId: string, request: { exp
       const decisionsAfter = journal.events.filter((event) => event.kind === "decision_recorded").map((event) => event.eventId)
       if (decisionsBefore.join() !== decisionsAfter.join()) throw new Error("report generation changed a lifecycle decision")
       const state = JSON.parse(fs.readFileSync(path.join(executed.outDir, "state.json"), "utf8")) as Record<string, unknown>
-      const saved = composeFromRun(root, journal, state, request.reportType, request.cutoff, snapshot.eventId, executed.outDir)
-      const reportId = "rpt-" + String(journal.events.filter((event) => event.kind === "saved_report").length + 1).padStart(4, "0")
       const generatedAt = new Date().toISOString()
+      const saved = composeFromRun(root, journal, state, request.reportType, request.cutoff, snapshot.eventId, executed.outDir, generatedAt)
+      const reportId = "rpt-" + String(journal.events.filter((event) => event.kind === "saved_report").length + 1).padStart(4, "0")
       pushEvent(journal, {
         kind: "saved_report",
         reportId,
@@ -888,7 +888,7 @@ function reportResult(journal: Journal, stored: SavedReportEvent, idempotent: bo
   }
 }
 
-function composeFromRun(root: string, journal: Journal, state: Record<string, unknown>, reportType: string, cutoff: string, snapshotId: string, outDir: string): { content: string; status: "draft" | "simulated"; proposerId: string; proposerVersion: string } {
+function composeFromRun(root: string, journal: Journal, state: Record<string, unknown>, reportType: string, cutoff: string, snapshotId: string, outDir: string, generatedAt: string): { content: string; status: "draft" | "simulated"; proposerId: string; proposerVersion: string } {
   const limit = Date.parse(cutoff)
   const deskEvents = journal.events.filter((event): event is DeskEvent => event.kind === "desk_recorded" && Date.parse(event.fictionalAt) <= limit)
   const tasks = applyTaskStatus(tasksFromState(state), deskEvents)
@@ -901,7 +901,8 @@ function composeFromRun(root: string, journal: Journal, state: Record<string, un
     ...followUpsFrom(deskEvents).map((item) => "Follow-up " + item.deskId + " status " + item.status + ": " + item.text),
   ]
   const decisionLines = journal.events.filter((event): event is DecisionEvent => event.kind === "decision_recorded" && Date.parse(event.at) <= limit && !(reportType === "final" && event.action === "standing_determination")).map((event) => event.outcome + " " + event.action + " " + event.actId + " at " + event.at + (event.refusalReason ? " (" + event.refusalReason + ")" : "") + ".")
-  const rows = Array.isArray(state.concerns) ? state.concerns.filter(isRecord).map((row) => ({
+  const concernSource = state.viewAsOf && Array.isArray(state.viewConcerns) ? state.viewConcerns : state.concerns
+  const rows = Array.isArray(concernSource) ? concernSource.filter(isRecord).map((row) => ({
     id: typeof row.id === "string" ? row.id : "",
     disposition: typeof row.disposition === "string" ? row.disposition : "",
     reason: typeof row.reason === "string" ? row.reason : "",
@@ -929,6 +930,12 @@ function composeFromRun(root: string, journal: Journal, state: Record<string, un
     closed: reportType === "final" && closed,
     proposerId: typeof intelligence.proposerId === "string" ? intelligence.proposerId : "",
     proposerVersion: typeof intelligence.proposerVersion === "string" ? intelligence.proposerVersion : "",
+    policyVersion: POLICY_VERSION,
+    sourceRevision: journal.revision,
+    snapshotId,
+    engineWindow: engineWindowName(latestSnapshot(journal).files["clock.json"], cutoff),
+    evidenceIds: evidenceVisibleAt(latestSnapshot(journal).files, cutoff),
+    generatedAt,
   })
   return {
     content: composed.content,
@@ -1010,6 +1017,13 @@ export function recomputeAssessment(root: string, workspaceId: string): { ok: bo
   }
 }
 
+function engineWindowName(clock: unknown, cutoff: string): string {
+  if (!isRecord(clock)) return "not named"
+  const names = ["activatedAt", "initialAssessmentAsOf", "progressReportAsOf", "closureAssessmentAsOf", "finalReportAsOf", "standingAsOf"]
+  const found = names.filter((name) => clock[name] === cutoff)
+  return found.length ? found.join(", ") : "selected cutoff is not a named engine window"
+}
+
 export function evidenceVisibleAt(files: Record<string, unknown>, cutoff: string): string[] {
   const cutoffMs = Date.parse(cutoff)
   const ids: string[] = []
@@ -1032,13 +1046,18 @@ export function evidenceVisibleAt(files: Record<string, unknown>, cutoff: string
   return ids
 }
 
-export function resumeWorkspace(root: string, workspaceId: string, outRoot: string, runId?: string): WorkspaceResumeResult {
+export function resumeWorkspace(root: string, workspaceId: string, outRoot: string, runId?: string, record = true): WorkspaceResumeResult {
   const empty = rejected(workspaceId, "", "", "")
   try {
     const id = assertId(workspaceId)
     const file = workspaceFile(root, id)
     return withLock(file, () => {
       const journal = loadExisting(file, id)
+      if (!record) {
+        const viewed = runPrepared(journal, outRoot, id, runId || "open-" + id)
+        if (!viewed.ok) return { ...empty, ...viewed, workspaceId: id, resumed: false }
+        return present(viewed, journal, false)
+      }
       const executed = executeSnapshot(journal, outRoot, id, runId || "resume-" + id)
       if (!executed.ok) return { ...empty, ...executed, workspaceId: id, resumed: true }
       pushEvent(journal, { kind: "resume_recorded", runId: executed.runId, derived: true })
@@ -1140,7 +1159,7 @@ function runPrepared(journal: Journal, outRoot: string, id: string, runId: strin
   if (cutoff) prepared.files = filterSnapshotFiles(prepared.files, cutoff)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-workspace-"))
   materialize(dir, prepared.files, prepared.absent)
-  return run({ fixtureDir: dir, outRoot, runId, workspaceId: id, agencyId: journal.agencyId })
+  return run({ fixtureDir: dir, outRoot, runId, workspaceId: id, agencyId: journal.agencyId, viewAsOf: cutoff || undefined })
 }
 
 function appendReport(journal: Journal, result: RunResult): void {

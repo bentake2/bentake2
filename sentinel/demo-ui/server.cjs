@@ -200,7 +200,7 @@ function resumeScenario(id) {
   if (!fixtureDir(id) && listWorkspaceSummaries(WORKSPACES).every((item) => item.workspaceId !== id)) {
     return { status: 400, body: { ok: false, errors: ["unknown workspace"] } }
   }
-  const result = resumeWorkspace(WORKSPACES, id, OUT, "ui-resume-" + id)
+  const result = resumeWorkspace(WORKSPACES, id, OUT, "ui-open-" + id, false)
   if (!result.ok) return { status: 422, body: { ok: false, errors: result.errors, stoppingPoint: result.stoppingPoint } }
   const statePath = path.join(result.outDir, "state.json")
   const state = JSON.parse(fs.readFileSync(statePath, "utf8"))
@@ -231,8 +231,8 @@ function resumeScenario(id) {
       mode: result.mode,
       revision: result.revision,
       reportSnapshots: result.reportSnapshots,
-      workspaceSaved: true,
-      resumed: true,
+      workspaceSaved: false,
+      resumed: false,
       recomputed: result.recomputed === true,
     },
   }

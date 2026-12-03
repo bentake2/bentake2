@@ -49,6 +49,7 @@ export interface RunOptions {
   proposer?: Proposer
   workspaceId?: string
   agencyId?: string
+  viewAsOf?: string
 }
 
 export interface RunResult {
@@ -550,10 +551,14 @@ function finish(
   }
   const decision = closureResult ?? decideClosure(evidence, closureAct, undefined, clock.closureAssessmentAsOf)
   const assessmentCutoff = closureAct ? closureAct.at : clock.finalReportAsOf
+  const latestCutoff = clock.finalReportAsOf
   const concernRows = concernsAt(evidence, assessmentCutoff)
+  const latestConcernRows = concernsAt(evidence, latestCutoff)
   const readinessConcerns = concernsAt(evidence, clock.closureAssessmentAsOf)
+  const viewConcernRows = options.viewAsOf ? concernsAt(evidence, options.viewAsOf) : undefined
   const duties = responsibilitiesAt(evidence, assessmentCutoff)
   const assessment = finalAssessment(evidence, assessmentCutoff, decision)
+  const latestAssessment = finalAssessment(evidence, latestCutoff, decision)
   const actionGroups = partitionActions(actions, cases)
   const facts = {
     banner,
@@ -578,7 +583,7 @@ function finish(
     standing,
     accountId,
     qualificationId,
-    concerns: concernRows,
+    concerns: viewConcernRows || concernRows,
     readinessConcerns,
     responsibilities: duties,
     closureDecision: decision,
@@ -739,6 +744,15 @@ function finish(
     recommendation,
     actionIds: actions.map((action) => action.actionId),
     concerns: concernRows,
+    assessmentAsOf: assessmentCutoff,
+    latestAsOf: latestCutoff,
+    initialAsOf: clock.initialAssessmentAsOf,
+    readinessAsOf: clock.closureAssessmentAsOf,
+    recordedClosureAt: closureAct ? closureAct.at : "",
+    latestConcerns: latestConcernRows,
+    latestOperationalAssessment: latestAssessment,
+    viewAsOf: options.viewAsOf || "",
+    viewConcerns: viewConcernRows || [],
     responsibilities: duties,
     closure: {
       readiness: "not_ready",
