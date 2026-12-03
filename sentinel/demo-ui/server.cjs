@@ -46,7 +46,7 @@ const TYPES = {
 const REPORTS = new Set([
   "activation.md", "urgent-handoff.md", "assessment.md", "qualification.md", "cases.md", "jira.md",
   "ownership.md", "actions.md", "progress.md", "ledger.md", "audit.md", "corrections.md",
-  "closure-readiness.md", "closure-report.md", "standing.md", "history.md", "sources.md", "index.md",
+  "closure-readiness.md", "closure-report.md", "standing.md", "history.md", "sources.md", "intelligence.md", "index.md",
 ])
 
 function fixtureDir(id) {

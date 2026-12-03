@@ -201,6 +201,7 @@
       blockers: state.closure && state.closure.blockers ? state.closure.blockers : [],
       concerns: state.concerns || [],
       responsibilities: state.responsibilities || [],
+      intelligence: state.intelligence || null,
       lifecycle: state.lifecycle || null,
       satisfaction: state.satisfaction || null,
       agency: firstMatch(assessment, /Confirmed label: ([^.]+)/) || (assessment.indexOf("not a single confirmed candidate") !== -1 ? "not a single confirmed candidate" : ""),

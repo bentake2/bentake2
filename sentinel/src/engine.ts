@@ -1,7 +1,6 @@
 import { createHash } from "crypto"
 import * as fs from "fs"
 import * as path from "path"
-import { evaluateConditions, generateActions, generateOwners, recommendationLine, valueText } from "./classify"
 import { concernsAt, decideClosure, finalAssessment, partitionActions, responsibilitiesAt, type ClosureResult } from "./concerns"
 import { assertNodeVersion, installOfflineGuard } from "./guard"
 import { canonicalize, proposalId } from "./ids"
@@ -11,6 +10,8 @@ import {
   type Act,
   type ActionProposal,
   type CaseFile,
+  type ConditionResult,
+  type OwnerProposal,
   type CaseRow,
   type Clock,
   type ContributionRow,
@@ -25,6 +26,7 @@ import {
   type WindowRow,
 } from "./model"
 import { actionLines, assessmentBody, closureBody, indexDocument, ledgerBody, ownershipBody, progressBody, readinessBody, standingBody } from "./narrative"
+import { decideProposal, intelligenceView, withheldIntelligence, type IntelligenceView, type Proposer } from "./proposer"
 import { bullet, conditionBlock, envText, lines } from "./render"
 import { tripwire } from "./text"
 import {
@@ -44,6 +46,9 @@ export interface RunOptions {
   fixtureDir: string
   outRoot: string
   runId?: string
+  proposer?: Proposer
+  workspaceId?: string
+  agencyId?: string
 }
 
 export interface RunResult {
@@ -219,17 +224,28 @@ function execute(options: RunOptions, opened: string[]): RunResult {
   known.add(qualificationId)
   evidenceAt.set(qualificationId, clock.initialAssessmentAsOf)
 
-  const visible = {
+  const proposalInput = {
+    workspaceId: options.workspaceId || String(manifest.fixtureId),
+    agencyId: options.agencyId || loaded.accountId || "unconfirmed",
+    cutoff: clock.initialAssessmentAsOf,
     cases: loaded.cases,
     issues: loaded.issues,
     tags: loaded.tags,
+    messages: conversation.messages.map((message) => ({
+      messageId: message.messageId,
+      speakerRole: message.speakerRole,
+      evidenceAvailableAt: message.evidenceAvailableAt,
+    })),
     caseRetrieval: loaded.caseRetrieval,
     jiraRetrieval: loaded.jiraRetrieval,
     jiraRead: loaded.jiraRead,
   }
-  const conditions = evaluateConditions(visible, clock.initialAssessmentAsOf)
-  const actions = generateActions(visible, clock.initialAssessmentAsOf)
-  const owners = generateOwners(conversation.messages, loaded.issues.filter((row) => time(row.evidenceAvailableAt) <= time(clock.initialAssessmentAsOf)))
+  const decided = decideProposal(options.proposer, proposalInput)
+  const conditions = decided.proposal.conditions
+  const actions = decided.proposal.actions
+  const owners = decided.proposal.owners
+  const recommendation = decided.proposal.recommendation
+  const proposals = intelligenceView(decided, loaded.cases, loaded.issues)
   for (const action of actions) {
     known.add(action.actionId)
     evidenceAt.set(action.actionId, clock.initialAssessmentAsOf)
@@ -238,8 +254,6 @@ function execute(options: RunOptions, opened: string[]): RunResult {
     known.add(owner.proposalId)
     evidenceAt.set(owner.proposalId, clock.initialAssessmentAsOf)
   }
-  const recommendation = recommendationLine(conditions)
-
   const rest = acts
     .filter((act) => act.action !== "manual_activation" && act.action !== "identity_confirmation")
     .slice()
@@ -334,7 +348,7 @@ function execute(options: RunOptions, opened: string[]): RunResult {
   else if (closed && standing) stopping = "standing_recorded_simulated"
   else if (closed && !standing) stopping = "closed_simulated"
 
-  return finish(options, outputRoot, runIdentity(), opened, stopping, conversation, clock, windows, loaded.cases, loaded.issues, loaded.tags, loaded.duplicates, loaded.statuses, loaded.contributions, loaded.history, loaded.coverage, acts, applied, handoffWritten, urgentMessages, handoffId, identity, true, actions, owners, conditions, recommendation, qualificationId, formal, closed, standing, acceptedTargets, loaded.accountId, loaded.caseRetrieval, loaded.jiraRead, refused, closureAct, closureResult)
+  return finish(options, outputRoot, runIdentity(), opened, stopping, conversation, clock, windows, loaded.cases, loaded.issues, loaded.tags, loaded.duplicates, loaded.statuses, loaded.contributions, loaded.history, loaded.coverage, acts, applied, handoffWritten, urgentMessages, handoffId, identity, true, actions, owners, conditions, recommendation, qualificationId, formal, closed, standing, acceptedTargets, loaded.accountId, loaded.caseRetrieval, loaded.jiraRead, refused, closureAct, closureResult, proposals)
 }
 
 interface Loaded {
@@ -480,8 +494,8 @@ function finish(
   identity: IdentityFile | null,
   discovered: boolean,
   actions: ActionProposal[] = [],
-  owners = generateOwners([], []),
-  conditions = [] as ReturnType<typeof evaluateConditions>,
+  owners: OwnerProposal[] = [],
+  conditions: ConditionResult[] = [],
   recommendation = "No recommendation — human determination required.",
   qualificationId = "",
   formal = false,
@@ -494,6 +508,7 @@ function finish(
   refused: Act[] = [],
   closureAct: Act | undefined = undefined,
   closureResult: ClosureResult | undefined = undefined,
+  intelligence: IntelligenceView = withheldIntelligence(),
 ): RunResult {
   const outDir = prepareOutDir(outputRoot, runId)
   const asOf = (cutoff: string, stamp: string) => time(stamp) <= time(cutoff)
@@ -671,6 +686,17 @@ function finish(
     "Unverified historical records are not counted: " + (unverifiedFormal.map((row) => row.historyId).sort().join(", ") || "none") + ".",
     "A simulated formal approval does not modify the source-evidence count.",
   ])
+  files["intelligence.md"] = lines("Intelligence proposals", [
+    banner,
+    "",
+    intelligence.limitations[0] || "Deterministic structured-evidence analysis. This is not AI-powered natural-language reasoning.",
+    "Proposer " + intelligence.proposerId + " version " + intelligence.proposerVersion + " at cutoff " + (intelligence.cutoff || "not assessed") + ".",
+    "Recommendation: " + intelligence.recommendation + ". This is not a confirmed decision.",
+    "Rejected: " + (intelligence.rejected ? "yes" : "no") + ".",
+    ...bullet(intelligence.failures.length ? intelligence.failures.map((item) => "Failure: " + item) : ["No proposer failure."]),
+    ...bullet(intelligence.missing.length ? intelligence.missing : ["No missing-information note."]),
+    ...bullet(intelligence.conditions.map((condition) => condition.name + " " + condition.result + " evidence " + (condition.evidenceIds.join(", ") || "none"))),
+  ])
   files["sources.md"] = lines("Sources", [
     banner,
     "",
@@ -687,7 +713,7 @@ function finish(
     allow.add("audit.md")
   }
   if (discovered) {
-    for (const name of ["assessment.md", "qualification.md", "cases.md", "jira.md", "ownership.md", "actions.md", "progress.md", "ledger.md", "corrections.md", "history.md"]) {
+    for (const name of ["assessment.md", "qualification.md", "cases.md", "jira.md", "ownership.md", "actions.md", "progress.md", "ledger.md", "corrections.md", "history.md", "intelligence.md"]) {
       allow.add(name)
     }
   }
@@ -729,6 +755,7 @@ function finish(
     routineActionIds: actionGroups.routine,
     escalationQuickWinIds: actionGroups.quick,
     coreInvestigationIds: actionGroups.core,
+    intelligence,
   }))
   return {
     ok: true,
@@ -847,7 +874,7 @@ function resolveInside(rootReal: string, rel: string): string {
 const REPORT_FILES = new Set([
   "activation.md", "urgent-handoff.md", "assessment.md", "qualification.md", "cases.md", "jira.md",
   "ownership.md", "actions.md", "progress.md", "ledger.md", "audit.md", "corrections.md",
-  "closure-readiness.md", "closure-report.md", "standing.md", "history.md", "sources.md", "index.md", "state.json",
+  "closure-readiness.md", "closure-report.md", "standing.md", "history.md", "sources.md", "intelligence.md", "index.md", "state.json",
 ])
 
 function prepareOutDir(outputRoot: string, runId: string): string {
