@@ -169,6 +169,8 @@ export interface WorkspaceSummary {
   mode: string
   createdAt: string
   available: boolean
+  revision: string
+  lastActivity: string
 }
 
 interface Cutoffs {
@@ -1048,6 +1050,16 @@ export function resumeWorkspace(root: string, workspaceId: string, outRoot: stri
   }
 }
 
+function lastActivityOf(journal: Journal): string {
+  for (let index = journal.events.length - 1; index >= 0; index -= 1) {
+    const event = journal.events[index]
+    if (event.kind === "decision_recorded") return event.outcome + " " + event.action + " at " + event.at
+    if (event.kind === "desk_recorded") return "operator " + event.command + " at " + event.fictionalAt
+    if (event.kind === "saved_report") return "saved " + event.reportType + " " + event.reportId
+  }
+  return "created " + journal.createdAt
+}
+
 export function listWorkspaces(root: string): string[] {
   return listWorkspaceSummaries(root).map((item) => item.workspaceId)
 }
@@ -1070,7 +1082,7 @@ export function listWorkspaceSummaries(root: string): WorkspaceSummary[] {
     if (!fs.existsSync(file) && !fs.existsSync(file + ".bak")) continue
     const parsed = fs.existsSync(file) ? tryParse(file) : tryParse(file + ".bak")
     if (!parsed.ok) {
-      rows.push({ workspaceId: name, agencyId: "", fixtureId: "", mode: "", createdAt: "", available: false })
+      rows.push({ workspaceId: name, agencyId: "", fixtureId: "", mode: "", createdAt: "", available: false, revision: "", lastActivity: "" })
       continue
     }
     rows.push({
@@ -1080,6 +1092,8 @@ export function listWorkspaceSummaries(root: string): WorkspaceSummary[] {
       mode: parsed.journal.mode,
       createdAt: parsed.journal.createdAt,
       available: true,
+      revision: parsed.journal.revision,
+      lastActivity: lastActivityOf(parsed.journal),
     })
   }
   return rows.sort((left, right) => left.workspaceId.localeCompare(right.workspaceId))
