@@ -1,0 +1,27 @@
+{
+  "fictional": true,
+  "updates": [
+    {
+      "updateId": "status-later-restored-02",
+      "targetType": "case",
+      "targetId": "SF-ECPD-02",
+      "eventAt": "2026-11-23T14:30:00-05:00",
+      "evidenceAvailableAt": "2026-11-23T14:30:00-05:00",
+      "statement": "Technical Support validated the published workaround on this case during a later fictional observation. The defect is not resolved and no delivery date is committed.",
+      "deliveryDate": { "state": "null" },
+      "authorRole": "technical_support",
+      "disposition": "mitigation"
+    }
+  ],
+  "tags": [
+    {
+      "tagId": "tag-later-validated-02",
+      "targetType": "case",
+      "targetId": "SF-ECPD-02",
+      "tag": "workaround_validated",
+      "appliedBy": "source",
+      "eventAt": "2026-11-23T14:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-23T14:00:00-05:00"
+    }
+  ]
+}

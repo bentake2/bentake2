@@ -17,6 +17,7 @@ import {
 } from "./adapters"
 import { ALLOWED, run, type RunResult } from "./engine"
 import {
+  addSeconds,
   allocateFictionalTime,
   describeActivities,
   gatedFile,
@@ -31,11 +32,27 @@ import {
   type ClockFace,
   type StoredDecision,
 } from "./lifecycle"
+import {
+  applyTaskStatus,
+  blockersFrom,
+  checkDeskRequest,
+  contributionsFrom,
+  DESK_LIMIT,
+  dutiesFromState,
+  followUpsFrom,
+  neutralizeDeskText,
+  notesFrom,
+  tasksFromState,
+  type DeskEvent,
+  type DeskRequest,
+  type DeskView,
+} from "./desk"
 import { tripwire } from "./text"
 
 export const WORKSPACE_SCHEMA_P1 = "sentinel.workspace.v0.2.p1"
 export const WORKSPACE_SCHEMA_P2 = "sentinel.workspace.v0.2.p2"
 export const WORKSPACE_SCHEMA = "sentinel.workspace.v0.2.p3"
+export const WORKSPACE_SCHEMA_P5 = "sentinel.workspace.v0.2.p5"
 export { loadProfiles, POLICY_VERSION }
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/
@@ -128,6 +145,7 @@ export interface ActivityPreview {
   state: Record<string, unknown> | null
   files: Record<string, string>
   sources: SourcePanel[]
+  desk: DeskView | null
 }
 
 export interface WorkspaceSummary {
@@ -227,7 +245,7 @@ interface ResumeEvent {
   derived: true
 }
 
-type JournalEvent = SnapshotEvent | ReportEvent | ResumeEvent | DecisionEvent
+type JournalEvent = SnapshotEvent | ReportEvent | ResumeEvent | DecisionEvent | DeskEvent
 
 interface Journal {
   schema: string
@@ -430,6 +448,81 @@ export function submitAct(root: string, workspaceId: string, request: ActRequest
   }
 }
 
+function requestUsed(journal: Journal, requestId: string): boolean {
+  return journal.events.some((event) => {
+    if (event.kind === "decision_recorded" || event.kind === "desk_recorded") return event.requestId === requestId
+    return event.kind === "source_snapshot" && event.requestId === requestId
+  })
+}
+
+function deskView(journal: Journal, state: Record<string, unknown>): DeskView {
+  const events = journal.events.filter((event): event is DeskEvent => event.kind === "desk_recorded")
+  const decisions = journal.events.filter((event): event is DecisionEvent => event.kind === "decision_recorded")
+  const closure = isRecord(state.closure) && typeof state.closure.decision === "string" ? state.closure.decision : ""
+  return {
+    tasks: applyTaskStatus(tasksFromState(state), events),
+    responsibilities: dutiesFromState(state),
+    notes: notesFrom(events),
+    blockers: blockersFrom(events),
+    followUps: followUpsFrom(events),
+    contributions: contributionsFrom(events, decisions.map((event) => ({
+      action: event.action,
+      actorRole: event.actorRole,
+      targetId: event.targetId,
+      outcome: event.outcome,
+      evidenceIds: event.evidenceIds,
+      at: event.at,
+      receivedAt: event.receivedAt,
+    }))),
+    closureReadiness: closure,
+    lifecycle: typeof state.stoppingPoint === "string" ? state.stoppingPoint : "",
+    limitation: DESK_LIMIT,
+  }
+}
+
+function targetCatalog(workspaceId: string, state: Record<string, unknown>, snapshot: SnapshotEvent, events: DeskEvent[]): Set<string> {
+  const ids = evidenceCatalog(snapshot, state)
+  ids.add(workspaceId)
+  for (const task of tasksFromState(state)) ids.add(task.id)
+  for (const event of events) ids.add(event.deskId)
+  return ids
+}
+
+function evidenceCatalog(snapshot: SnapshotEvent, state: Record<string, unknown>): Set<string> {
+  const ids = new Set<string>()
+  const add = (value: unknown) => {
+    if (typeof value === "string" && value.length > 0) ids.add(value)
+  }
+  const files = snapshot.files
+  const rows = (name: string, key: string) => {
+    const file = files[name]
+    if (!isRecord(file)) return
+    const list = file[key]
+    if (!Array.isArray(list)) return
+    for (const row of list) {
+      if (!isRecord(row)) continue
+      for (const field of ["caseId", "issueId", "tagId", "messageId", "updateId", "contributionId", "historyId", "relationshipId", "candidateId"]) add(row[field])
+    }
+  }
+  rows("cases.json", "cases")
+  rows("jira.json", "issues")
+  rows("tags.json", "tags")
+  rows("conversation.json", "messages")
+  rows("status.json", "updates")
+  rows("contributions.json", "contributions")
+  rows("history.json", "history")
+  rows("duplicates.json", "relationships")
+  rows("identity.json", "candidates")
+  const conversation = files["conversation.json"]
+  if (isRecord(conversation)) add(conversation.conversationId)
+  if (Array.isArray(state.actionIds)) state.actionIds.forEach(add)
+  for (const task of tasksFromState(state)) {
+    add(task.id)
+    task.evidenceIds.forEach(add)
+  }
+  return ids
+}
+
 export function previewActivities(root: string, workspaceId: string): ActivityPreview {
   const empty: ActivityPreview = {
     ok: false,
@@ -443,6 +536,7 @@ export function previewActivities(root: string, workspaceId: string): ActivityPr
     state: null,
     files: {},
     sources: [],
+    desk: null,
   }
   try {
     const id = assertId(workspaceId)
@@ -467,6 +561,7 @@ export function previewActivities(root: string, workspaceId: string): ActivityPr
       state: publicState(state, identityApplied(journal)),
       files: publicReports(reports, identityApplied(journal)),
       sources: sourcePanels(journal),
+      desk: deskView(journal, state),
       }
   } catch (error) {
     return { ...empty, errors: [messageOf(error)] }
@@ -540,9 +635,17 @@ export function appendLaterEvidence(root: string, workspaceId: string, expectedR
       const incoming = later.records["later-status.json"]
       const added = inScopeUpdates(snapshot, isRecord(incoming) && Array.isArray(incoming.updates) ? incoming.updates : [])
       if (isRecord(incoming) && Array.isArray(incoming.updates) && incoming.updates.length > 0 && added.length === 0) throw new Error("later evidence is outside the confirmed agency")
+      const tagRecord = later.records["later-tags.json"]
+      const addedTags = acceptedLaterTags(snapshot, isRecord(tagRecord) && Array.isArray(tagRecord.tags) ? tagRecord.tags : [])
       const current = snapshot.files["status.json"]
       const updates = isRecord(current) && Array.isArray(current.updates) ? current.updates.slice() : []
-      const files: Record<string, unknown> = { ...snapshot.files, "status.json": { ...(isRecord(current) ? current : { updates: [] }), updates: updates.concat(added) } }
+      const currentTags = snapshot.files["tags.json"]
+      const tags = isRecord(currentTags) && Array.isArray(currentTags.tags) ? currentTags.tags.slice() : []
+      const files: Record<string, unknown> = {
+        ...snapshot.files,
+        "status.json": { ...(isRecord(current) ? current : { updates: [] }), updates: updates.concat(added) },
+        "tags.json": { ...(isRecord(currentTags) ? currentTags : { tags: [] }), tags: tags.concat(addedTags) },
+      }
       pushEvent(journal, {
         kind: "source_snapshot",
         fixtureId: snapshot.fixtureId,
@@ -556,6 +659,72 @@ export function appendLaterEvidence(root: string, workspaceId: string, expectedR
       if (!executed.ok) return { ...empty, ...executed, workspaceId: id }
       const saved = commit(file, journal)
       return present(executed, saved, false)
+    })
+  } catch (error) {
+    return { ...empty, errors: [messageOf(error)] }
+  }
+}
+
+export interface DeskResult {
+  ok: boolean
+  errors: string[]
+  workspaceId: string
+  revision: string
+  deskId: string
+  requestId: string
+  fictionalAt: string
+  receivedAt: string
+  idempotent: boolean
+}
+
+export function submitDesk(root: string, workspaceId: string, request: DeskRequest): DeskResult {
+  const empty: DeskResult = { ok: false, errors: [], workspaceId, revision: "", deskId: "", requestId: request.requestId || "", fictionalAt: "", receivedAt: "", idempotent: false }
+  try {
+    const id = assertId(workspaceId)
+    if (!REQUEST_PATTERN.test(request.requestId)) return { ...empty, errors: ["request id is invalid"] }
+    const file = workspaceFile(root, id)
+    return withLock(file, () => {
+      const journal = loadExisting(file, id)
+      if (journal.mode !== "coordination") throw new Error("scenario demonstrations do not take operational records")
+      if (!identityApplied(journal)) throw new Error("operational records wait for identity confirmation")
+      const existing = journal.events.filter((event): event is DeskEvent => event.kind === "desk_recorded" && event.requestId === request.requestId)[0]
+      if (existing) {
+        return { ok: true, errors: [], workspaceId: id, revision: journal.revision, deskId: existing.deskId, requestId: request.requestId, fictionalAt: existing.fictionalAt, receivedAt: existing.receivedAt, idempotent: true }
+      }
+      if (requestUsed(journal, request.requestId)) throw new Error("request id was already used")
+      if (journal.revision !== request.expectedRevision) throw new Error("revision conflict")
+      const snapshot = latestSnapshot(journal)
+      const outRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sentinel-desk-"))
+      const executed = runPrepared(journal, outRoot, id, "desk-" + id)
+      if (!executed.ok) return { ...empty, errors: executed.errors, revision: journal.revision }
+      const state = JSON.parse(fs.readFileSync(path.join(executed.outDir, "state.json"), "utf8")) as Record<string, unknown>
+      const deskEvents = journal.events.filter((event): event is DeskEvent => event.kind === "desk_recorded")
+      const failure = checkDeskRequest(request, targetCatalog(id, state, snapshot, deskEvents), evidenceCatalog(snapshot, state), deskEvents)
+      if (failure) return { ...empty, errors: [failure], revision: journal.revision }
+      const clock = snapshot.files["clock.json"]
+      const progress = isRecord(clock) && typeof clock.progressReportAsOf === "string" ? clock.progressReportAsOf : "2026-11-06T17:00:00-05:00"
+      const fictionalAt = addSeconds(progress, 60 * (deskEvents.length + 1))
+      const receivedAt = new Date().toISOString()
+      const deskId = "desk-" + String(deskEvents.length + 1).padStart(4, "0")
+      pushEvent(journal, {
+        kind: "desk_recorded",
+        deskId,
+        requestId: request.requestId,
+        command: request.command,
+        actorRole: request.actorRole,
+        targetType: request.targetType,
+        targetId: request.targetId,
+        text: request.text ? neutralizeDeskText(request.text) : "",
+        evidenceIds: request.evidenceIds.slice(),
+        status: request.command === "task_status" ? request.status : request.command === "address_blocker" ? "addressed" : request.command === "complete_follow_up" ? "completed" : request.command === "note" ? "recorded" : "open",
+        fictionalAt,
+        receivedAt,
+        recordedRevision: journal.revision,
+        dueAt: request.dueAt || null,
+        source: "operator",
+      })
+      const saved = commit(file, journal)
+      return { ok: true, errors: [], workspaceId: id, revision: saved.revision, deskId, requestId: request.requestId, fictionalAt, receivedAt, idempotent: false }
     })
   } catch (error) {
     return { ...empty, errors: [messageOf(error)] }
@@ -963,7 +1132,7 @@ function parseJournal(raw: string): Journal {
   tripwire(parsed)
   rejectForbidden(parsed)
   if (!isRecord(parsed)) throw new Error("workspace is malformed")
-  if (parsed.schema !== WORKSPACE_SCHEMA_P1 && parsed.schema !== WORKSPACE_SCHEMA_P2 && parsed.schema !== WORKSPACE_SCHEMA) throw new Error("workspace schema is invalid")
+  if (parsed.schema !== WORKSPACE_SCHEMA_P1 && parsed.schema !== WORKSPACE_SCHEMA_P2 && parsed.schema !== WORKSPACE_SCHEMA && parsed.schema !== WORKSPACE_SCHEMA_P5) throw new Error("workspace schema is invalid")
   if (parsed.fictional !== true) throw new Error("workspace is not fictional")
   if (parsed.recordClass !== "local_fictional") throw new Error("workspace record class is invalid")
   if (parsed.archive !== false) throw new Error("workspace is not an archive")
@@ -980,10 +1149,14 @@ function parseJournal(raw: string): Journal {
   const events = parsed.events.map((event, index) => parseEvent(event, index + 1, seen))
   const actIds = events.filter((event) => event.kind === "decision_recorded").map((event) => event.actId)
   if (new Set(actIds).size !== actIds.length) throw new Error("duplicate workspace event")
-  const requestIds = events.filter((event) => event.kind === "decision_recorded").map((event) => event.requestId)
+  const requestIds = events.flatMap((event) => {
+    if (event.kind === "decision_recorded" || event.kind === "desk_recorded") return [event.requestId]
+    if (event.kind === "source_snapshot" && event.requestId) return [event.requestId]
+    return []
+  })
   if (new Set(requestIds).size !== requestIds.length) throw new Error("duplicate workspace event")
   return {
-    schema: parsed.schema === WORKSPACE_SCHEMA_P1 ? WORKSPACE_SCHEMA_P1 : parsed.schema === WORKSPACE_SCHEMA_P2 ? WORKSPACE_SCHEMA_P2 : WORKSPACE_SCHEMA,
+    schema: parsed.schema === WORKSPACE_SCHEMA_P1 ? WORKSPACE_SCHEMA_P1 : parsed.schema === WORKSPACE_SCHEMA_P2 ? WORKSPACE_SCHEMA_P2 : parsed.schema === WORKSPACE_SCHEMA_P5 ? WORKSPACE_SCHEMA_P5 : WORKSPACE_SCHEMA,
     fictional: true,
     recordClass: "local_fictional",
     archive: false,
@@ -1020,6 +1193,7 @@ function parseEvent(value: unknown, expectedSeq: number, seen: string[]): Journa
   if (value.kind === "decision_recorded") {
     return parseDecision(value, expectedSeq)
   }
+  if (value.kind === "desk_recorded") return parseDesk(value, expectedSeq)
   if (value.kind === "report_snapshot" && value.derived === true && value.authoritative === false && typeof value.runId === "string" && isRecord(value.cutoffs) && isRecord(value.files)) {
     return {
       eventId: value.eventId,
@@ -1054,6 +1228,39 @@ interface ReplayAct {
   targetId: { state: "null" } | { state: "value"; value: string }
   targetType: string
   satisfactionOutcome?: string
+}
+
+function parseDesk(value: Record<string, unknown>, seq: number): DeskEvent {
+  const keys = ["eventId", "seq", "kind", "deskId", "requestId", "command", "actorRole", "targetType", "targetId", "text", "evidenceIds", "status", "fictionalAt", "receivedAt", "recordedRevision", "dueAt", "source"]
+  for (const key of Object.keys(value)) {
+    if (keys.indexOf(key) === -1) throw new Error("workspace event is invalid")
+  }
+  if (value.source !== "operator") throw new Error("workspace event is invalid")
+  if (typeof value.deskId !== "string" || !/^desk-[0-9]{4}$/.test(value.deskId)) throw new Error("workspace event is invalid")
+  if (typeof value.requestId !== "string" || !REQUEST_PATTERN.test(value.requestId)) throw new Error("workspace event is invalid")
+  if (typeof value.command !== "string" || typeof value.actorRole !== "string" || typeof value.targetType !== "string" || typeof value.targetId !== "string") throw new Error("workspace event is invalid")
+  if (typeof value.text !== "string" || typeof value.status !== "string" || typeof value.fictionalAt !== "string" || typeof value.receivedAt !== "string" || typeof value.recordedRevision !== "string") throw new Error("workspace event is invalid")
+  if (!Array.isArray(value.evidenceIds) || value.evidenceIds.some((item) => typeof item !== "string")) throw new Error("workspace event is invalid")
+  if (value.dueAt !== null && typeof value.dueAt !== "string") throw new Error("workspace event is invalid")
+  return {
+    eventId: String(value.eventId),
+    seq,
+    kind: "desk_recorded",
+    deskId: value.deskId,
+    requestId: value.requestId,
+    command: value.command,
+    actorRole: value.actorRole,
+    targetType: value.targetType,
+    targetId: value.targetId,
+    text: value.text,
+    evidenceIds: value.evidenceIds.slice(),
+    status: value.status,
+    fictionalAt: value.fictionalAt,
+    receivedAt: value.receivedAt,
+    recordedRevision: value.recordedRevision,
+    dueAt: value.dueAt,
+    source: "operator",
+  }
 }
 
 function parseDecision(value: Record<string, unknown>, seq: number): DecisionEvent {
@@ -1346,7 +1553,7 @@ function activityView(journal: Journal, snapshot: SnapshotEvent, reports: Record
   const supportId = ownerProposal("technical_support")
   return {
     handoffGenerated: handoffText.indexOf("uses only conversation") !== -1,
-    activities: describeActivities({
+    activities: applyClockCapacity(journal, snapshot, describeActivities({
       profileReady: snapshot.fixtureId !== "preliminary",
       activated: lifecycle.activation === "completed" || applied("manual_activation"),
       identified,
@@ -1365,7 +1572,40 @@ function activityView(journal: Journal, snapshot: SnapshotEvent, reports: Record
       actionTargets,
       leadTarget: identified && !applied("lead_acceptance") ? { id: leadId, targetType: "owner", evidenceIds: [leadId] } : null,
       supportTarget: identified && !applied("support_acceptance") ? { id: supportId, targetType: "owner", evidenceIds: [supportId] } : null,
-    }),
+    })),
+  }
+}
+
+function applyClockCapacity(journal: Journal, snapshot: SnapshotEvent, activities: Activity[]): Activity[] {
+  const clock = clockFace(snapshot)
+  const decisions = storedDecisions(journal)
+  const identified = identityApplied(journal)
+  return activities.map((activity) => {
+    if (!activity.available) return activity
+    const identifiedForEvidence = identified && activity.action !== "identity_confirmation"
+    if (activity.targets.length === 0) {
+      return clockAccepts(activity.action, clock, decisions, evidenceReady(snapshot, [], identifiedForEvidence)) ? activity : exhaustedActivity(activity)
+    }
+    const fitting = activity.targets.filter((target) => clockAccepts(activity.action, clock, decisions, evidenceReady(snapshot, target.evidenceIds, identifiedForEvidence)))
+    if (fitting.length === activity.targets.length) return activity
+    if (fitting.length > 0) return { ...activity, targets: fitting }
+    return exhaustedActivity(activity)
+  })
+}
+
+function exhaustedActivity(activity: Activity): Activity {
+  const reason = activity.action === "urgent_handoff_acceptance"
+    ? "Urgent handoff generation is unchanged. Acceptance cannot be submitted because the fictional reporting window is full. A direct request is still refused by the server. Historical timestamps and reporting cutoffs are unchanged."
+    : "This activity cannot be submitted because the fictional reporting window is full. A direct request is still refused by the server. Historical timestamps and reporting cutoffs are unchanged."
+  return { ...activity, available: false, reason }
+}
+
+function clockAccepts(action: string, clock: ClockFace, decisions: StoredDecision[], evidenceAt: string): boolean {
+  try {
+    allocateFictionalTime(action, clock, decisions, evidenceAt)
+    return true
+  } catch (error) {
+    return messageOf(error) !== "fictional clock has no room in this reporting window"
   }
 }
 
@@ -1543,6 +1783,70 @@ function inScopeUpdates(snapshot: SnapshotEvent, updates: unknown[]): unknown[] 
   return updates.filter((row) => isRecord(row) && typeof row.targetId === "string" && kept.has(row.targetId))
 }
 
+const LATER_TAGS = ["workaround_validated"]
+
+function acceptedLaterTags(snapshot: SnapshotEvent, tags: unknown[]): unknown[] {
+  const kept = new Set(messageIds(snapshot).concat(rowIds(snapshot.files["cases.json"], "cases", "caseId"), rowIds(snapshot.files["jira.json"], "issues", "issueId")))
+  const current = snapshot.files["tags.json"]
+  const existing = new Set(isRecord(current) && Array.isArray(current.tags) ? current.tags.filter((row) => isRecord(row) && typeof row.tagId === "string").map((row) => (row as { tagId: string }).tagId) : [])
+  const accepted = []
+  for (const row of tags) {
+    if (!isRecord(row) || typeof row.tagId !== "string" || typeof row.targetId !== "string" || typeof row.tag !== "string") throw new Error("later evidence is invalid")
+    if (LATER_TAGS.indexOf(row.tag) === -1) throw new Error("later evidence tag is not supported by the current rules")
+    if (existing.has(row.tagId)) throw new Error("later evidence repeats a record")
+    if (!kept.has(row.targetId)) continue
+    accepted.push(row)
+    existing.add(row.tagId)
+  }
+  if (tags.length > 0 && accepted.length === 0) throw new Error("later evidence is outside the confirmed agency")
+  return accepted
+}
+
+export function rollbackToP3(root: string, workspaceId: string): { ok: boolean; errors: string[]; revision: string; preserved: string } {
+  const empty = { ok: false, errors: [] as string[], revision: "", preserved: "" }
+  try {
+    const id = assertId(workspaceId)
+    const file = workspaceFile(root, id)
+    return withLock(file, () => {
+      if (!fs.existsSync(file)) throw new Error("workspace is missing")
+      const currentBytes = fs.readFileSync(file, "utf8")
+      const current = JSON.parse(currentBytes) as { schema?: string }
+      if (current.schema !== WORKSPACE_SCHEMA_P5) throw new Error("current journal is not the P5 workspace")
+      const folder = path.dirname(file)
+      const earlierFile = path.join(folder, "workspace.p3.json")
+      if (!fs.existsSync(earlierFile)) throw new Error("earlier snapshot is not available")
+      const earlierBytes = fs.readFileSync(earlierFile, "utf8")
+      const earlier = JSON.parse(earlierBytes) as { schema?: string; revision?: string }
+      if (earlier.schema !== WORKSPACE_SCHEMA) throw new Error("earlier snapshot is not a P3 journal")
+      const preserved = path.join(folder, "workspace.p5.json")
+      durableWrite(preserved, currentBytes)
+      durableWrite(file, earlierBytes)
+      return { ok: true, errors: [], revision: typeof earlier.revision === "string" ? earlier.revision : "", preserved: "workspace.p5.json" }
+    })
+  } catch (error) {
+    return { ...empty, errors: [messageOf(error)] }
+  }
+}
+
+export function recoverPreservedP5(root: string, workspaceId: string): { ok: boolean; errors: string[]; revision: string } {
+  const empty = { ok: false, errors: [] as string[], revision: "" }
+  try {
+    const id = assertId(workspaceId)
+    const file = workspaceFile(root, id)
+    return withLock(file, () => {
+      const preserved = path.join(path.dirname(file), "workspace.p5.json")
+      if (!fs.existsSync(preserved)) throw new Error("preserved P5 journal is not available")
+      const bytes = fs.readFileSync(preserved, "utf8")
+      const parsed = JSON.parse(bytes) as { schema?: string; revision?: string }
+      if (parsed.schema !== WORKSPACE_SCHEMA_P5) throw new Error("preserved journal is not a P5 workspace")
+      durableWrite(file, bytes)
+      return { ok: true, errors: [], revision: typeof parsed.revision === "string" ? parsed.revision : "" }
+    })
+  } catch (error) {
+    return { ...empty, errors: [messageOf(error)] }
+  }
+}
+
 function rowIds(file: unknown, key: string, idKey: string): string[] {
   if (!isRecord(file) || !Array.isArray(file[key])) return []
   return file[key].filter((row) => isRecord(row) && typeof row[idKey] === "string").map((row) => (row as Record<string, string>)[idKey])
@@ -1641,7 +1945,7 @@ function blank(workspaceId: string): Journal {
   }
 }
 
-function pushEvent(journal: Journal, event: Omit<SnapshotEvent, "eventId" | "seq"> | Omit<ReportEvent, "eventId" | "seq"> | Omit<ResumeEvent, "eventId" | "seq"> | Omit<DecisionEvent, "eventId" | "seq">): void {
+function pushEvent(journal: Journal, event: Omit<SnapshotEvent, "eventId" | "seq"> | Omit<ReportEvent, "eventId" | "seq"> | Omit<ResumeEvent, "eventId" | "seq"> | Omit<DecisionEvent, "eventId" | "seq"> | Omit<DeskEvent, "eventId" | "seq">): void {
   const eventId = freshEventId(journal)
   const seq = journal.events.length + 1
   journal.events.push({ ...event, eventId, seq } as JournalEvent)
@@ -1665,9 +1969,12 @@ function commit(file: string, journal: Journal): Journal {
   const folder = path.dirname(file)
   const keptP1 = path.join(folder, "workspace.p1.json")
   const keptP2 = path.join(folder, "workspace.p2.json")
+  const keptP3 = path.join(folder, "workspace.p3.json")
+  const next = journal.events.some((event) => event.kind === "desk_recorded") ? WORKSPACE_SCHEMA_P5 : WORKSPACE_SCHEMA
   if (journal.schema === WORKSPACE_SCHEMA_P1 && fs.existsSync(file) && !fs.existsSync(keptP1)) durableWrite(keptP1, fs.readFileSync(file, "utf8"))
   if (journal.schema === WORKSPACE_SCHEMA_P2 && fs.existsSync(file) && !fs.existsSync(keptP2)) durableWrite(keptP2, fs.readFileSync(file, "utf8"))
-  journal.schema = WORKSPACE_SCHEMA
+  if (next === WORKSPACE_SCHEMA_P5 && journal.schema !== WORKSPACE_SCHEMA_P5 && fs.existsSync(file) && !fs.existsSync(keptP3)) durableWrite(keptP3, fs.readFileSync(file, "utf8"))
+  journal.schema = next
   journal.revision = bump(journal.revision)
   const dir = path.dirname(file)
   fs.mkdirSync(dir, { recursive: true })

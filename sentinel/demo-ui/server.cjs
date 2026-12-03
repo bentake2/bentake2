@@ -7,7 +7,7 @@ const path = require("path")
 const crypto = require("crypto")
 const { assertNodeVersion } = require("../dist/guard.js")
 const { run } = require("../dist/engine.js")
-const { AGENCIES, appendLaterEvidence, attachProfile, configureSources, createWorkspace, listWorkspaceSummaries, loadProfiles, previewActivities, resumeWorkspace, saveNewSnapshot, submitAct } = require("../dist/workspace.js")
+const { AGENCIES, appendLaterEvidence, attachProfile, configureSources, createWorkspace, listWorkspaceSummaries, loadProfiles, previewActivities, resumeWorkspace, saveNewSnapshot, submitAct, submitDesk } = require("../dist/workspace.js")
 
 const CSRF = crypto.randomBytes(32).toString("hex")
 
@@ -370,6 +370,40 @@ function handle(req, res) {
         return
       }
       sendJson(res, 200, packWorkspace(attached, attached.workspaceId))
+    })
+    return
+  }
+  if (req.method === "POST" && pathname === "/api/desk") {
+    readExact(req, res, ["workspaceId", "expectedRevision", "requestId", "command", "actorRole", "targetType", "targetId", "text", "evidenceIds", "status", "dueAt"], [], (body) => {
+      if (!Array.isArray(body.evidenceIds) || typeof body.targetId !== "string" || typeof body.text !== "string") {
+        sendJson(res, 400, { ok: false, errors: ["desk target is invalid"] })
+        return
+      }
+      const recorded = submitDesk(WORKSPACES, body.workspaceId, {
+        expectedRevision: body.expectedRevision,
+        requestId: body.requestId,
+        command: body.command,
+        actorRole: body.actorRole,
+        targetType: body.targetType,
+        targetId: body.targetId,
+        text: body.text,
+        evidenceIds: body.evidenceIds,
+        status: typeof body.status === "string" ? body.status : "",
+        dueAt: typeof body.dueAt === "string" ? body.dueAt : null,
+      })
+      const preview = recorded.ok ? previewActivities(WORKSPACES, body.workspaceId) : null
+      sendJson(res, recorded.ok ? 200 : statusFor(recorded), {
+        ok: recorded.ok,
+        errors: recorded.errors,
+        workspaceId: recorded.workspaceId,
+        revision: recorded.revision,
+        deskId: recorded.deskId,
+        requestId: recorded.requestId,
+        fictionalAt: recorded.fictionalAt,
+        receivedAt: recorded.receivedAt,
+        idempotent: recorded.idempotent,
+        desk: preview && preview.desk,
+      })
     })
     return
   }
