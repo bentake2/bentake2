@@ -3,5 +3,6 @@
   { "profileId": "ecpd", "agencyId": "ecpd", "purpose": "blocked" },
   { "profileId": "ecpd-restored", "agencyId": "ecpd", "purpose": "partial" },
   { "profileId": "npfa", "agencyId": "npfa", "purpose": "second-agency" },
-  { "profileId": "ambiguous", "agencyId": "ecpd", "purpose": "ambiguous-identity" }
+  { "profileId": "ambiguous", "agencyId": "ecpd", "purpose": "ambiguous-identity" },
+  { "profileId": "ecpd-evolving", "agencyId": "ecpd", "purpose": "evolving" }
 ]

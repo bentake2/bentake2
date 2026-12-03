@@ -102,15 +102,27 @@
   function renderOverview(summary) {
     const wrap = el("div")
     const outcome = el("section", "panel")
-    outcome.appendChild(el("h2", "", "Operational outcome"))
-    const headline = summary.operationalAssessment ? view.label(summary.operationalAssessment) : "Run the playbook to see an outcome."
-    outcome.appendChild(el("p", summary.operationalAssessment === "supported" ? "callout" : "callout caution", headline))
+    outcome.appendChild(el("h2", "", "Latest operational assessment"))
+    const latestName = summary.latestOperationalAssessment || summary.operationalAssessment
+    const headline = latestName ? view.label(latestName) : "Run the playbook to see an outcome."
+    outcome.appendChild(el("p", latestName === "supported" ? "callout" : "callout caution", headline))
+    if (summary.latestAsOf) outcome.appendChild(el("p", "", "Latest operational assessment as of " + summary.latestAsOf + ". This uses evidence available at the final report clock. It is not closure readiness, not the recorded closure, and not standing."))
+    if (summary.initialAsOf) outcome.appendChild(el("p", "", "Initial assessment cutoff: " + summary.initialAsOf + "."))
+    if (summary.readinessAsOf) outcome.appendChild(el("p", "", "Historical closure readiness cutoff: " + summary.readinessAsOf + "."))
+    if (summary.assessmentAsOf && summary.concerns) {
+      const recorded = {}
+      summary.concerns.forEach(function (row) { recorded[row.disposition] = (recorded[row.disposition] || 0) + 1 })
+      outcome.appendChild(el("p", "", "Recorded closure assessment as of " + summary.assessmentAsOf + (summary.recordedClosureAt ? " (closure attempt " + summary.recordedClosureAt + ")" : "") + ". " + ["mitigated", "resolved", "transferred", "outstanding", "unknown"].map(function (name) {
+        return concernDisposition(name) + " " + (recorded[name] || 0)
+      }).join(". ") + "."))
+    }
     if (summary.workaroundLine) outcome.appendChild(el("p", "", "Workaround validation: " + summary.workaroundLine))
     if (summary.standingLine) outcome.appendChild(el("p", "", summary.standingLine))
-    if (summary.concerns && summary.concerns.length) {
+    const shownConcerns = summary.latestConcerns && summary.latestConcerns.length ? summary.latestConcerns : summary.concerns
+    if (shownConcerns && shownConcerns.length) {
       const tally = {}
-      summary.concerns.forEach(function (row) { tally[row.disposition] = (tally[row.disposition] || 0) + 1 })
-      outcome.appendChild(el("p", "", ["mitigated", "resolved", "transferred", "outstanding", "unknown"].map(function (name) {
+      shownConcerns.forEach(function (row) { tally[row.disposition] = (tally[row.disposition] || 0) + 1 })
+      outcome.appendChild(el("p", "", "Latest concern dispositions. " + ["mitigated", "resolved", "transferred", "outstanding", "unknown"].map(function (name) {
         return concernDisposition(name) + " " + (tally[name] || 0)
       }).join(". ") + "."))
     }
@@ -161,10 +173,11 @@
     wrap.appendChild(steps)
     wrap.appendChild(el("p", "muted", "Closure readiness stays active once a formal escalation exists. That word is not the closure decision, and standing is a separate act."))
 
-    if (summary.concerns && summary.concerns.length > 0) {
+    if (shownConcerns && shownConcerns.length > 0) {
       const concerns = el("section", "panel")
-      concerns.appendChild(el("h2", "", "Operational concerns"))
-      const tableRows = summary.concerns.map(function (row) {
+      concerns.appendChild(el("h2", "", "Latest operational concerns"))
+      concerns.appendChild(el("p", "muted", "A concern disposition is computed from evidence. It is not a task status, not closure readiness, and not standing."))
+      const tableRows = shownConcerns.map(function (row) {
         return [row.id, concernDisposition(row.disposition), row.reason.replace(/_/g, " "), (row.evidenceIds || []).join(", ")]
       })
       view.paintTable(concerns, ["Concern", "Disposition", "Reason", "Evidence"], tableRows, document)
@@ -305,6 +318,13 @@
     if (state.stoppingPoint) base.stoppingPoint = state.stoppingPoint
     if (state.operationalAssessment) base.operationalAssessment = state.operationalAssessment
     if (state.concerns) base.concerns = state.concerns
+    if (state.latestConcerns) base.latestConcerns = state.latestConcerns
+    if (state.latestOperationalAssessment) base.latestOperationalAssessment = state.latestOperationalAssessment
+    if (state.latestAsOf) base.latestAsOf = state.latestAsOf
+    if (state.assessmentAsOf) base.assessmentAsOf = state.assessmentAsOf
+    if (state.initialAsOf) base.initialAsOf = state.initialAsOf
+    if (state.readinessAsOf) base.readinessAsOf = state.readinessAsOf
+    if (state.recordedClosureAt) base.recordedClosureAt = state.recordedClosureAt
     if (state.responsibilities) base.responsibilities = state.responsibilities
     if (state.lifecycle) base.lifecycle = state.lifecycle
     if (state.intelligence) base.intelligence = state.intelligence
@@ -562,9 +582,11 @@
     const outstanding = summary.responsibilities ? summary.responsibilities.filter(function (row) { return row.status === "outstanding" || row.status === "proposed" }).length : null
     counts.appendChild(stat("Outstanding responsibilities", outstanding === null ? "Unavailable" : String(outstanding)))
     overview.appendChild(counts)
-    if (summary.concerns && summary.concerns.length) {
+    overview.appendChild(el("p", "muted", "Task status is an operator record. It does not restore a concern, and these rows are not a formal escalation count."))
+    const latestRows = summary.latestConcerns && summary.latestConcerns.length ? summary.latestConcerns : summary.concerns
+    if (latestRows && latestRows.length) {
       const tally = {}
-      summary.concerns.forEach(function (row) { tally[row.disposition] = (tally[row.disposition] || 0) + 1 })
+      latestRows.forEach(function (row) { tally[row.disposition] = (tally[row.disposition] || 0) + 1 })
       const concernStats = el("section", "stats")
       ;["mitigated", "resolved", "transferred", "outstanding", "unknown"].forEach(function (name) {
         concernStats.appendChild(stat(concernDisposition(name), String(tally[name] || 0)))
@@ -990,7 +1012,7 @@
     else {
       const table = el("table", "data-table")
       const head = el("tr")
-      ;["Report", "Type", "Cutoff", "Source revision", "Status", ""].forEach(function (name) { head.appendChild(el("th", "", name)) })
+      ;["Report", "Type", "Cutoff", "Source revision", "Generated", "Status", ""].forEach(function (name) { head.appendChild(el("th", "", name)) })
       table.appendChild(head)
       body.savedReports.forEach(function (item) {
         const row = el("tr")
@@ -998,6 +1020,7 @@
         row.appendChild(el("td", "", item.reportType))
         row.appendChild(el("td", "", item.cutoff))
         row.appendChild(el("td", "", item.sourceRevision || "Unavailable"))
+        row.appendChild(el("td", "", item.generatedAt || "Unavailable"))
         const status = el("td")
         status.appendChild(el("span", item.status === "simulated" ? "pill ok" : "pill warn", item.status))
         row.appendChild(status)
@@ -1071,6 +1094,8 @@
     panel.appendChild(el("p", "callout", "Deterministic structured-evidence analysis. This is not AI-powered natural-language reasoning."))
     panel.appendChild(el("p", "", "Recommendations are not confirmed decisions. The engine applies or refuses lifecycle acts."))
     panel.appendChild(el("p", "", "Recommendation: " + (record.recommendation || "Unavailable") + "."))
+    const summary = currentSummary()
+    if (summary && summary.initialAsOf) panel.appendChild(el("p", "muted", "Initial assessment cutoff " + summary.initialAsOf + ". Latest operational assessment " + (summary.latestAsOf || "unavailable") + ". Historical closure readiness " + (summary.readinessAsOf || "unavailable") + ". Recorded closure " + (summary.recordedClosureAt || "not attempted") + "."))
     if (record.rejected || (record.failures && record.failures.length)) {
       panel.appendChild(el("p", "refused", "Proposal processing failed. " + (record.failures || []).join(" ")))
     }

@@ -225,6 +225,11 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 
 .callout.caution { background: #332815; border-color: #7a6230; }
 
+#workspace-list { overflow-x: auto; }
+#workspace-list .data-table { width: 100%; }
+#workspace-list .data-table th, #workspace-list .data-table td { overflow-wrap: normal; white-space: normal; }
+#workspace-list .data-table td:nth-child(2) { white-space: nowrap; }
+
 .data-table, .field-table { width: 100%; border-collapse: collapse; }
 .data-table th, .data-table td, .field-table th, .field-table td {
   text-align: left;

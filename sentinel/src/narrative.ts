@@ -834,6 +834,12 @@ export interface SavedReportInput {
   closed: boolean
   proposerId: string
   proposerVersion: string
+  policyVersion?: string
+  sourceRevision?: string
+  snapshotId?: string
+  engineWindow?: string
+  evidenceIds?: string[]
+  generatedAt?: string
 }
 
 export function concernsReport(rows: Array<{ id: string; disposition: string; reason: string }>, cutoff: string): string {
@@ -881,7 +887,11 @@ export function composeSavedReport(input: SavedReportInput): { content: string; 
     "Report availability is not operational completion.",
     "Workspace " + input.workspaceId + ". Agency " + input.agencyId + ".",
     "Report type: " + input.reportType + ". Requested cutoff: " + input.cutoff + ".",
-    "Proposer " + (input.proposerId || "none") + " " + (input.proposerVersion || "none") + ".",
+    "Selected cutoff: " + input.cutoff + ". Engine window: " + (input.engineWindow || "not named") + ".",
+    "Source snapshot: " + (input.snapshotId || "none") + ".",
+    "Evidence available at the selected cutoff: " + ((input.evidenceIds || []).join(", ") || "none") + ".",
+    "Policy " + (input.policyVersion || "none") + ". Proposer " + (input.proposerId || "none") + " " + (input.proposerVersion || "none") + ".",
+    "Workspace revision and generation time stay on the saved report. A later report does not rewrite them into this narrative.",
     input.limitation,
     closureLine,
     "Standing is a separate determination and is not inserted into an earlier cutoff.",

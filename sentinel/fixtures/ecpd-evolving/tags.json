@@ -1,0 +1,40 @@
+{
+  "tags": [
+    {
+      "tagId": "tag-dissatisfaction",
+      "targetType": "message",
+      "targetId": "msg-ecpd-1",
+      "tag": "dissatisfaction",
+      "appliedBy": "source",
+      "eventAt": "2026-11-02T08:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00"
+    },
+    {
+      "tagId": "tag-renewal",
+      "targetType": "message",
+      "targetId": "msg-ecpd-1",
+      "tag": "renewal_window",
+      "appliedBy": "source",
+      "eventAt": "2026-11-02T08:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00"
+    },
+    {
+      "tagId": "tag-theme",
+      "targetType": "case",
+      "targetId": "SF-ECPD-01",
+      "tag": "recurring_theme",
+      "appliedBy": "source",
+      "eventAt": "2026-11-02T08:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00"
+    },
+    {
+      "tagId": "tag-workaround-12",
+      "targetType": "case",
+      "targetId": "SF-ECPD-12",
+      "tag": "workaround",
+      "appliedBy": "source",
+      "eventAt": "2026-11-02T08:00:00-05:00",
+      "evidenceAvailableAt": "2026-11-02T11:10:00-05:00"
+    }
+  ]
+}
